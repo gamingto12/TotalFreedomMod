@@ -56,6 +56,7 @@ public enum ConfigEntry
     //
     DISCORD_ENABLED(Boolean.class, "discord.enabled"),
     DISCORD_TOKEN(String.class, "discord.token"),
+    DISCORD_INVITE(String.class, "discord.invite"),
     DISCORD_GUILD_ID(String.class, "discord.guild_id"),
     DISCORD_PUBLIC_CHANNEL_ID(String.class, "discord.public_channel_id"),
     DISCORD_ADMINCHAT_CHANNEL_ID(String.class, "discord.adminchat_channel_id"),

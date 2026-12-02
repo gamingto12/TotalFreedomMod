@@ -627,6 +627,9 @@ discord:
   # ID for the admin console channel
   console_channel_id: ''
 
+  # Invite link to your Discord server
+  invite: 'https://discord.gg/yourinvitehere'
+
   # Format applied to Discord messages broadcast into in-game chat.
   # Available placeholders: {user}, {role}, {rolecolor}, {reply}, and {message}.
   chat_format: '&9[Discord] &r[{rolecolor}{role}&r] {user}{reply}&7: &f{message}'
