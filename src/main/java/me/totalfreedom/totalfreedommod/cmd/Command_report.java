@@ -9,7 +9,7 @@ import me.totalfreedom.totalfreedommod.admin.Admin;
 import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
 
 @Permission(source = SourceType.ONLY_IN_GAME, permission = "tfm.player.report")
-@Command(name = "report", description = "Report a player for admins to see.", usage = "/report <player> <reason>")
+@Command(name = "report", description = "Report a player for admins to see.", usage = "/report <player> <reason>", aliases = {"tfreport", "vgreport"})
 public class Command_report extends FCommand
 {
 
