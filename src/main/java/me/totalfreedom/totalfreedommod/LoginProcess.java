@@ -30,7 +30,6 @@ public class LoginProcess extends FreedomService
     public static final int DEFAULT_PORT = 25565;
     public static final int MIN_USERNAME_LENGTH = 2;
     public static final int MAX_USERNAME_LENGTH = 20;
-    public static final Pattern USERNAME_REGEX = Pattern.compile("^[\\w\\d_]{3,20}$");
     public List<UUID> TELEPORT_ON_JOIN = new ArrayList<>();
     public List<UUID> CLEAR_ON_JOIN = new ArrayList<>();
 
@@ -99,13 +98,6 @@ public class LoginProcess extends FreedomService
         if (username.length() < MIN_USERNAME_LENGTH || username.length() > MAX_USERNAME_LENGTH) 
         {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, MessageUtils.parse("<red>Your username is an invalid length (must be between 3 and 20 characters long)."));
-            return;
-        }
-
-        // Check username characters
-        if (!USERNAME_REGEX.matcher(username).find()) 
-        {
-            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, MessageUtils.parse("Your username contains invalid characters."));
             return;
         }
 
