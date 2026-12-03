@@ -128,7 +128,6 @@ public class TextFilterService extends FreedomService
         handleBlockedMessage(event.getPlayer(), text);
     }
 
-    @SuppressWarnings("removal")
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onPlayerEditBook(PlayerEditBookEvent event)
     {
@@ -140,7 +139,7 @@ public class TextFilterService extends FreedomService
         final BookMeta book = event.getNewBookMeta();
         final Optional<String> filteredText = findFilteredText(book.getTitle())
             .or(() -> findFilteredText(book.getAuthor()))
-            .or(() -> book.getPages().stream()
+            .or(() -> book.pages().stream()
                 .map(MessageUtils::toPlainText)
                 .filter(this::matchesFilter)
                 .findFirst());
@@ -150,7 +149,7 @@ public class TextFilterService extends FreedomService
         }
 
         event.setCancelled(true);
-        final int slot = event.getSlot();
+        final int slot = event.getPlayer().getInventory().getHeldItemSlot();
         final ItemStack item = slot >= 0
             ? event.getPlayer().getInventory().getItem(slot)
             : event.getPlayer().getInventory().getItemInOffHand();
