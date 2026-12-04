@@ -3,6 +3,7 @@ package me.totalfreedom.totalfreedommod.sql;
 import java.io.File;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,11 +16,10 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import me.totalfreedom.totalfreedommod.ProtectArea.ProtectedRegion;
-import me.totalfreedom.totalfreedommod.ProtectArea.ProtectedRegion.CantFindWorldException;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.admin.Admin;
+import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.banning.Ban;
 import me.totalfreedom.totalfreedommod.banning.PermBan;
+import me.totalfreedom.totalfreedommod.player.LegacyAdmin;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.sql.adapter.*;
 import me.totalfreedom.totalfreedommod.util.FLog;
@@ -28,7 +28,7 @@ import me.totalfreedom.totalfreedommod.util.FUtil;
 /**
  * Service for migrating data from YAML files to SQL database.
  * Handles one-time migration of admins.yml, bans.yml, and permbans.yml.
- * 
+ *
  * Migration process:
  * 1. Check if migration has already been completed (migration flag in database)
  * 2. Read data from YAML files
@@ -38,7 +38,7 @@ import me.totalfreedom.totalfreedommod.util.FUtil;
  */
 public class YamlMigrationService
 {
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
     private final FreedomDatabase databaseManager;
 
     private static final String ADMINS_FILE = "admins.yml";
@@ -64,7 +64,7 @@ public class YamlMigrationService
     private static final Set<String> ALL_VERSIONS = Set.of(
             V_ADMINS, V_BANS, V_PERMBANS, V_RANKS, V_PROTECTED_AREAS, V_SAVED_FLAGS, V_PLAYERS);
 
-    public YamlMigrationService(TotalFreedomMod plugin, FreedomDatabase databaseManager)
+    public YamlMigrationService(FreedomAPI plugin, FreedomDatabase databaseManager)
     {
         this.plugin = plugin;
         this.databaseManager = databaseManager;
@@ -83,7 +83,7 @@ public class YamlMigrationService
 
                 if (!databaseManager.isInitialized())
                 {
-                    FLog.warning("Database not initialized, skipping YAML migrations");
+                    FLog.warn("Database not initialized, skipping YAML migrations");
                     return;
                 }
 
@@ -93,8 +93,7 @@ public class YamlMigrationService
             }
             catch (Exception ex)
             {
-                FLog.severe("Error during YAML migrations: " + ex.getMessage());
-                ex.printStackTrace();
+                FLog.error("Error during YAML migrations", ex);
             }
         }).subscribeOn(Schedulers.boundedElastic());
     }
@@ -114,7 +113,7 @@ public class YamlMigrationService
             return;
         }
 
-        FLog.warning(
+        FLog.warn(
 			"""
 			Importing legacy YAML data... 
 			Keep the server in maintenance mode and refrain from committing any actions during this time.			
@@ -152,8 +151,7 @@ public class YamlMigrationService
         }
         catch (RuntimeException ex)
         {
-            FLog.warning(String.format("YAML import '%s' did not complete, will retry on next start: %s",
-                    version, ex.getMessage()));
+            FLog.warn("YAML import '{}' did not complete, will retry on next start", version, ex);
             return;
         }
 
@@ -161,7 +159,8 @@ public class YamlMigrationService
     }
 
     /**
-     * Migrate admins from admins.yml to database.
+     * Migrate admins from admins.yml onto their player records. The rules for which record each
+     * admin lands on live in {@link LegacyAdmin}, shared with the other admin importers.
      */
     private void migrateAdmins()
     {
@@ -172,26 +171,25 @@ public class YamlMigrationService
             return;
         }
 
-        AdminRepository repo = databaseManager.getAdminRepository();
+        final PlayerRepository repo = databaseManager.getPlayerRepository();
 
-        // Check if we already have admins in the database
         try
         {
-            List<Admin> existingAdmins = repo.findAll().block();
-            if (!existingAdmins.isEmpty())
+            if (!repo.findStaff().isEmpty())
             {
-                FLog.info("Database already contains " + existingAdmins.size() + " admins, skipping YAML migration");
+                FLog.info("Database already contains admins, skipping YAML migration");
                 return;
             }
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing admins: " + ex.getMessage());
+            FLog.warn("Could not check existing admins", ex);
         }
 
-        FLog.info("Migrating admins from " + ADMINS_FILE + "...");
+        FLog.info("Migrating admins from {}...", ADMINS_FILE);
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(adminsFile);
+        final boolean authenticated = plugin.getServer().getServerConfig().isProxyOnlineMode();
         AtomicInteger migrated = new AtomicInteger(0);
         AtomicInteger failed = new AtomicInteger(0);
 
@@ -200,37 +198,58 @@ public class YamlMigrationService
             ConfigurationSection section = config.getConfigurationSection(key);
             if (section == null)
             {
-                FLog.warning("Invalid admin entry: " + key);
+                FLog.warn("Invalid admin entry: {}", key);
                 failed.incrementAndGet();
                 continue;
             }
 
+            // Keys were the lowercased name, so the name cache beats the key for capitalisation.
+            final String username = Optional.ofNullable(section.getString("username"))
+                                            .or(() -> LegacyAdmin.cachedName(plugin.getServer(), key))
+                                            .orElse(key);
+            final String rankId = LegacyAdmin.resolveRankId(section.getString("custom_rank"), section.getString("rank"));
+            final List<String> ips = section.getStringList("ips");
+            if (rankId == null || ips.isEmpty())
+            {
+                FLog.warn("Invalid admin data for: {}", key);
+                failed.incrementAndGet();
+                continue;
+            }
+
+            final long lastLogin = Optional.ofNullable(section.getString("last_login"))
+                                           .map(FUtil::stringToDate)
+                                           .map(date -> date.getTime() / 1000L)
+                                           .orElse(0L);
+            final LegacyAdmin admin = new LegacyAdmin(section.getString("uuid"), username, rankId,
+                    section.getBoolean("active", true), ips, lastLogin, section.getString("login_message"));
+
             try
             {
-                Admin admin = new Admin(key);
-                admin.loadFrom(section);
+                final UUID target = admin.targetUuid(authenticated);
+                final Optional<PlayerData> existing = repo.findByUuid(target);
+                final PlayerData data = existing.isPresent()
+                        ? existing.get()
+                        : repo.findByUsername(username)
+                              .filter(LegacyAdmin::isUnclaimedPlaceholder)
+                              .orElseGet(() -> new PlayerData(username));
+                final UUID previous = data.getUuid();
 
-                if (!admin.isValid())
-                {
-                    FLog.warning("Invalid admin data for: " + key);
-                    failed.incrementAndGet();
-                    continue;
-                }
+                data.setUuid(target);
+                admin.applyTo(data);
+                repo.saveOrUpdate(data);
+                if (!previous.equals(target))
+                    repo.delete(previous);
 
-                // Generate UUID if not present (legacy data)
-                UUID uuid = generateUuidForAdmin(admin);
-
-                repo.save(uuid, admin).block();
                 migrated.incrementAndGet();
             }
             catch (Exception ex)
             {
-                FLog.warning("Failed to migrate admin " + key + ": " + ex.getMessage());
+                FLog.warn("Failed to migrate admin {}", key, ex);
                 failed.incrementAndGet();
             }
         }
 
-        FLog.info("Admin migration complete: " + migrated.get() + " migrated, " + failed.get() + " failed");
+        FLog.info("Admin migration complete: {} migrated, {} failed", migrated.get(), failed.get());
 
         finishMigration(failed.get(), adminsFile);
     }
@@ -255,16 +274,16 @@ public class YamlMigrationService
             List<Ban> existingBans = repo.findAll().block();
             if (!existingBans.isEmpty())
             {
-                FLog.info("Database already contains " + existingBans.size() + " bans, skipping YAML migration");
+                FLog.info("Database already contains {} bans, skipping YAML migration", existingBans.size());
                 return;
             }
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing bans: " + ex.getMessage());
+            FLog.warn("Could not check existing bans", ex);
         }
 
-        FLog.info("Migrating bans from " + BANS_FILE + "...");
+        FLog.info("Migrating bans from {}...", BANS_FILE);
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(bansFile);
         AtomicInteger migrated = new AtomicInteger(0);
@@ -275,7 +294,7 @@ public class YamlMigrationService
             ConfigurationSection section = config.getConfigurationSection(key);
             if (section == null)
             {
-                FLog.warning("Invalid ban entry: " + key);
+                FLog.warn("Invalid ban entry: {}", key);
                 failed.incrementAndGet();
                 continue;
             }
@@ -287,7 +306,7 @@ public class YamlMigrationService
 
                 if (!ban.isValid())
                 {
-                    FLog.warning("Invalid ban data for: " + key);
+                    FLog.warn("Invalid ban data for {}", key);
                     failed.incrementAndGet();
                     continue;
                 }
@@ -297,12 +316,12 @@ public class YamlMigrationService
             }
             catch (Exception ex)
             {
-                FLog.warning("Failed to migrate ban " + key + ": " + ex.getMessage());
+                FLog.warn("Failed to migrate ban {}", key, ex);
                 failed.incrementAndGet();
             }
         }
 
-        FLog.info("Ban migration complete: " + migrated.get() + " migrated, " + failed.get() + " failed");
+        FLog.info("Ban migration complete: {} migrated, {} failed", migrated.get(), failed.get());
 
         finishMigration(failed.get(), bansFile);
     }
@@ -327,16 +346,16 @@ public class YamlMigrationService
             List<PermBan> existingPermbans = repo.findAll().block();
             if (!existingPermbans.isEmpty())
             {
-                FLog.info("Database already contains " + existingPermbans.size() + " permbans, skipping YAML migration");
+                FLog.info("Database already contains {} permbans, skipping YAML migration", existingPermbans.size());
                 return;
             }
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing permbans: " + ex.getMessage());
+            FLog.warn("Could not check existing permbans", ex);
         }
 
-        FLog.info("Migrating permbans from " + PERMBANS_FILE + "...");
+        FLog.info("Migrating permbans from {}...", PERMBANS_FILE);
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(permbansFile);
         AtomicInteger migrated = new AtomicInteger(0);
@@ -361,12 +380,12 @@ public class YamlMigrationService
             }
             catch (Exception ex)
             {
-                FLog.warning("Failed to migrate permban " + name + ": " + ex.getMessage());
+                FLog.warn("Failed to migrate permban {}", name, ex);
                 failed.incrementAndGet();
             }
         }
 
-        FLog.info("Permban migration complete: " + migrated.get() + " migrated, " + failed.get() + " failed");
+        FLog.info("Permban migration complete: {} migrated, {} failed", migrated.get(), failed.get());
 
         finishMigration(failed.get(), permbansFile);
     }
@@ -388,8 +407,8 @@ public class YamlMigrationService
             return;
         }
 
-        FLog.warning(String.format("%s was retired and not imported: it predates the node-only permission model. "
-                + "The default ranks.json is installed instead, so re-add any custom ranks by hand.", RANKS_FILE));
+        FLog.warn("{} was retired and not imported: it predates the node-only permission model. "
+                + "The default ranks.json is installed instead, so re-add any custom ranks by hand.", RANKS_FILE);
 
         finishMigration(0, ranksFile);
     }
@@ -418,10 +437,10 @@ public class YamlMigrationService
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing protected areas: " + ex.getMessage());
+            FLog.warn("Could not check existing protected areas", ex);
         }
 
-        FLog.info("Migrating protected areas from " + PROTECTED_AREAS_FILE + "...");
+        FLog.info("Migrating protected areas from {}...", PROTECTED_AREAS_FILE);
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(areasFile);
         ConfigurationSection areasSection = config.getConfigurationSection("areas");
@@ -435,7 +454,7 @@ public class YamlMigrationService
                 ConfigurationSection areaSection = areasSection.getConfigurationSection(id);
                 if (areaSection == null)
                 {
-                    FLog.warning("Invalid protected area entry: " + id);
+                    FLog.warn("Invalid protected area entry: {}", id);
                     failed.incrementAndGet();
                     continue;
                 }
@@ -456,20 +475,15 @@ public class YamlMigrationService
                     repo.saveOrUpdate(region);
                     migrated.incrementAndGet();
                 }
-                catch (CantFindWorldException | IllegalArgumentException ex)
-                {
-                    FLog.warning("Failed to migrate protected area " + id + ": " + ex.getMessage());
-                    failed.incrementAndGet();
-                }
                 catch (Exception ex)
                 {
-                    FLog.warning("Failed to migrate protected area " + id + ": " + ex.getMessage());
+                    FLog.warn("Failed to migrate protected area {}", id, ex);
                     failed.incrementAndGet();
                 }
             }
         }
 
-        FLog.info("Protected area migration complete: " + migrated.get() + " migrated, " + failed.get() + " failed");
+        FLog.info("Protected area migration complete: {} migrated, {} failed", migrated.get(), failed.get());
 
         finishMigration(failed.get(), areasFile);
     }
@@ -498,10 +512,10 @@ public class YamlMigrationService
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing saved flags: " + ex.getMessage());
+            FLog.warn("Could not check existing saved flags", ex);
         }
 
-        FLog.info("Migrating saved flags from " + SAVED_FLAGS_FILE + "...");
+        FLog.info("Migrating saved flags from {}...", SAVED_FLAGS_FILE);
 
         YamlConfiguration config = YamlConfiguration.loadConfiguration(flagsFile);
         ConfigurationSection flagsSection = config.getConfigurationSection("flags");
@@ -518,12 +532,12 @@ public class YamlMigrationService
                 }
                 catch (Exception ex)
                 {
-                    FLog.warning("Failed to migrate saved flag " + key + ": " + ex.getMessage());
+                    FLog.warn("Failed to migrate saved flag {}", key, ex);
                 }
             }
         }
 
-        FLog.info("Saved flag migration complete: " + migrated.get() + " migrated");
+        FLog.info("Saved flag migration complete: {} migrated", migrated.get());
 
         backupFile(flagsFile);
     }
@@ -553,7 +567,7 @@ public class YamlMigrationService
         }
         catch (Exception ex)
         {
-            FLog.warning("Could not check existing player data: " + ex.getMessage());
+            FLog.warn("Could not check existing player data", ex);
         }
 
         FLog.info("Migrating player data from players/*.yml...");
@@ -573,7 +587,7 @@ public class YamlMigrationService
 
                 if (!data.isValid())
                 {
-                    FLog.warning("Invalid player data for: " + username);
+                    FLog.warn("Invalid player data for {}", username);
                     failed.incrementAndGet();
                     continue;
                 }
@@ -583,30 +597,14 @@ public class YamlMigrationService
             }
             catch (Exception ex)
             {
-                FLog.warning("Failed to migrate player data for " + username + ": " + ex.getMessage());
+                FLog.warn("Failed to migrate player data for {}", username);
                 failed.incrementAndGet();
             }
         }
 
-        FLog.info("Player data migration complete: " + migrated.get() + " migrated, " + failed.get() + " failed");
+        FLog.info("Player data migration complete: {} migrated, {} failed", migrated.get(), failed.get());
 
         finishMigration(failed.get(), files);
-    }
-
-    /**
-     * Generate or retrieve UUID for an admin.
-     */
-    private UUID generateUuidForAdmin(Admin admin)
-    {
-        // Try to get UUID by name from Mojang/cache
-        UUID uuid = FUtil.usernameToUuid(admin.getName());
-        if (uuid != null)
-        {
-            return uuid;
-        }
-
-        // Fallback: generate offline-mode UUID
-        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + admin.getName().toLowerCase()).getBytes());
     }
 
     /**
@@ -637,21 +635,21 @@ public class YamlMigrationService
         }
 
         File backupFile = new File(file.getParentFile(), file.getName() + ".migrated");
-        
+
         // If backup already exists, add timestamp
         if (backupFile.exists())
         {
-            backupFile = new File(file.getParentFile(), 
+            backupFile = new File(file.getParentFile(),
                 file.getName() + ".migrated." + System.currentTimeMillis());
         }
 
         if (file.renameTo(backupFile))
         {
-            FLog.info("Backed up " + file.getName() + " to " + backupFile.getName());
+            FLog.info("Backed up {} to {}", file.getName(), backupFile.getName());
         }
         else
         {
-            FLog.warning("Could not backup " + file.getName() + " - please manually remove or rename it");
+            FLog.warn("Could not backup {} - please manually remove or rename it", file.getName());
         }
     }
 
@@ -662,12 +660,11 @@ public class YamlMigrationService
     public Mono<Void> forceMigration()
     {
         return Mono.<Void>fromRunnable(() -> {
-            FLog.warning("Force migration requested - this will overwrite database data!");
+            FLog.warn("Force migration requested - this will overwrite database data!");
 
             try
             {
                 // Clear existing data
-                databaseManager.getAdminRepository().deleteAll().block();
                 databaseManager.getBanRepository().deleteAll().block();
                 databaseManager.getPermbanRepository().deleteAll().block();
                 databaseManager.getStrikeRepository().deleteAll().block();
@@ -681,7 +678,7 @@ public class YamlMigrationService
             }
             catch (Exception ex)
             {
-                FLog.severe("Failed to clear existing data: " + ex.getMessage());
+                FLog.error("Failed to clear existing data", ex);
                 return;
             }
 
@@ -694,7 +691,7 @@ public class YamlMigrationService
             }
             catch (SQLException ex)
             {
-                FLog.severe(String.format("Force migration failed: %s", ex.getMessage()));
+                FLog.error("Force migration failed", ex);
             }
         }).subscribeOn(Schedulers.boundedElastic());
     }
@@ -716,7 +713,7 @@ public class YamlMigrationService
         {
             if (backup.renameTo(original))
             {
-                FLog.info("Restored " + original.getName() + " from backup");
+                FLog.info("Restored {} from backup", original.getName());
             }
         }
     }

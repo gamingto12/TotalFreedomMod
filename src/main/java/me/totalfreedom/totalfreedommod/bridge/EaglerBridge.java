@@ -6,11 +6,8 @@ import java.util.Optional;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
-import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
-
+import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 /**
@@ -29,19 +26,19 @@ public class EaglerBridge extends FreedomService
 
     private Optional<EaglerApi> api = Optional.empty();
 
-    public EaglerBridge(final TotalFreedomMod plugin)
+    public EaglerBridge(final FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         api = Optional.empty();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         api = Optional.empty();
     }
@@ -83,7 +80,7 @@ public class EaglerBridge extends FreedomService
         }
         catch (ReflectiveOperationException | RuntimeException ex)
         {
-            FLog.warning(String.format("Could not hook %s: %s", RPC_PLUGIN_NAME, ex));
+            FLog.warn(String.format("Could not hook {}: {}", RPC_PLUGIN_NAME, ex));
             return Optional.empty();
         }
     }

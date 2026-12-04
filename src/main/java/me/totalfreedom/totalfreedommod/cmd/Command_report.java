@@ -1,12 +1,16 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.ChatManager;
+
 import java.util.List;
 
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
-import me.totalfreedom.totalfreedommod.admin.Admin;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
 
 @Permission(source = SourceType.ONLY_IN_GAME, permission = "tfm.player.report")
 @Command(name = "report", description = "Report a player for admins to see.", usage = "/report <player> <reason>", aliases = {"tfreport", "vgreport"})
@@ -34,8 +38,7 @@ public class Command_report extends FCommand
             return;
         }
 
-        final Admin reportedAdmin = plugin().al.getAdminByUuid(target.getUniqueId());
-        if (reportedAdmin != null && reportedAdmin.isActive())
+        if (plugin().players().getStaff().stream().anyMatch(staff -> staff.isActiveStaff() && staff.getUuid().equals(target.getUniqueId())))
         {
             if (sendFeedback)
             {
@@ -45,7 +48,8 @@ public class Command_report extends FCommand
             return;
         }
 
-        plugin().cm.reportAction(player, target, reason);
+        plugin().services().require(ChatManager.class).reportAction(player, target, reason);
+        plugin().services().require(DiscordBridge.class).sendReportMessage(player.getName(), target.getName(), reason);
 
         if (sendFeedback)
         {
@@ -76,7 +80,7 @@ public class Command_report extends FCommand
 
         else
         {
-            async(t -> 
+            async(t ->
             {
                 OfflinePlayer target = server().getOfflinePlayer(playerName);
 

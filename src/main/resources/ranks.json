@@ -50,7 +50,6 @@
       "tfm.fun.landmine",
       "tfm.fun.mp44",
       "tfm.fun.spawnmob",
-      "tfm.fun.tossmob",
       "tfm.server.whitelist"
     ]
   },
@@ -67,7 +66,13 @@
     "inherit": "op",
     "permissions": [
       "tfm.marker.admin",
-      "tfm.fun.*",
+      "tfm.fun.explosives.arrows",
+      "tfm.fun.cake",
+      "tfm.fun.cookie",
+      "tfm.fun.expel",
+      "tfm.fun.orbit",
+      "tfm.fun.smite",
+      "tfm.fun.trail",
       "tfm.world.*",
       "tfm.server.*",
       "tfm.admin.adminchat",
@@ -78,6 +83,7 @@
       "tfm.admin.ban",
       "tfm.admin.baninfo",
       "tfm.admin.blockcmd",
+      "tfm.admin.lockup",
       "tfm.admin.bookspy",
       "tfm.admin.cage",
       "tfm.admin.cleanchat",
@@ -114,7 +120,9 @@
       "tfm.admin.undisguiseall",
       "tfm.admin.warn",
       "tfm.admin.whohas",
-      "tfm.admin.wildcard"
+      "tfm.admin.wildcard",
+      "tfm.world.manage",
+      "tfm.autoeject.bypass.*"
     ]
   },
   "senior_admin": {
@@ -129,12 +137,14 @@
     ],
     "inherit": "super_admin",
     "permissions": [
+      "tfm.internal.senior",
       "tfm.admin.senior.*",
       "tfm.manage.*",
       "tfm.admin.ban.perm",
       "tfm.admin.banlist.purge",
       "tfm.ssh.totp",
-      "tfm.vanish.bypass"
+      "tfm.vanish.bypass",
+      "tfm.fun.*"
     ]
   }
 }

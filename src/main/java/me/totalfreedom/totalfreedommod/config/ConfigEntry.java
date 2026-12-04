@@ -6,7 +6,8 @@ import java.util.List;
 
 import org.bukkit.configuration.ConfigurationSection;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
+import me.totalfreedom.api.config.IMainConfig;
+import me.totalfreedom.api.PluginProvider;
 
 public enum ConfigEntry
 {
@@ -36,12 +37,6 @@ public enum ConfigEntry
     MOB_LIMITER_GLOBAL_LIMITS(List.class, "moblimiter.global_limits"),
     MOB_LIMITER_CHUNK_LIMITS(List.class, "moblimiter.chunk_limits"),
     //
-    HTTPD_ENABLED(Boolean.class, "httpd.enabled"),
-    HTTPD_PORT(Integer.class, "httpd.port"),
-    HTTPD_PUBLIC_FOLDER(String.class, "httpd.public_folder"),
-    HTTPD_SCHEM_FOLDER(String.class, "httpd.schem_folder"),
-    HTTPD_TRUSTED_PROXIES(List.class, "httpd.trusted_proxies"),
-    //
     SSH_ENABLED(Boolean.class, "ssh.enabled"),
     SSH_PORT(Integer.class, "ssh.port"),
     SSH_AUTH_PASSWORD(Boolean.class, "ssh.auth.password"),
@@ -61,6 +56,7 @@ public enum ConfigEntry
     DISCORD_PUBLIC_CHANNEL_ID(String.class, "discord.public_channel_id"),
     DISCORD_ADMINCHAT_CHANNEL_ID(String.class, "discord.adminchat_channel_id"),
     DISCORD_CONSOLE_CHANNEL_ID(String.class, "discord.console_channel_id"),
+    DISCORD_REPORTS_CHANNEL_ID(String.class, "discord.reports_channel_id"),
     DISCORD_CHAT_FORMAT(String.class, "discord.chat_format"),
     DISCORD_CHANNEL_FORMAT(String.class, "discord.channel_format"),
     DISCORD_ADMINCHAT_FORMAT(String.class, "discord.adminchat_format"),
@@ -95,13 +91,11 @@ public enum ConfigEntry
     //
     ADMINLIST_CLEAN_THESHOLD_HOURS(Integer.class, "adminlist.clean_threshold_hours"),
     ADMINLIST_MOJANG_UUID_LOOKUP(Boolean.class, "adminlist.mojang_uuid_lookup"),
-    ADMINLIST_USE_UUID_ONLY(Boolean.class, "adminlist.use_uuid_only"),
     //
     ENABLE_PET_PROTECT(Boolean.class, "petprotect.enabled"),
     BLOCK_SPECTATOR_TELEPORT(Boolean.class, "block_spectator_teleport"),
     //
     LANDMINES_ENABLED(Boolean.class, "landmines_enabled"),
-    TOSSMOB_ENABLED(Boolean.class, "tossmob_enabled"),
     MP44_ENABLED(Boolean.class, "mp44_enabled"),
     JUMPPAD_MODE(String.class, "jumppad.mode"),
     //
@@ -216,6 +210,8 @@ public enum ConfigEntry
     AUTOEJECT_STRIKE_TWO_TIMEOUT(Integer.class, "autoeject.strike_two.timeout"),
     AUTOEJECT_STRIKE_THREE_TIMEOUT(Integer.class, "autoeject.strike_three.timeout"),
     //
+    PUNISHMENT_POINTS_DECAY_DAYS(Integer.class, "punishment_points.decay_days"),
+    //
     AUTO_OP_ENABLED(Boolean.class, "auto_op.enabled"),
     AUTO_OP_PERSISTENT_MONITOR(Boolean.class, "auto_op.persistent_monitor"),
     AUTO_OP_MONITOR_INTERVAL(Integer.class, "auto_op.monitor_interval"),
@@ -234,6 +230,16 @@ public enum ConfigEntry
     ANNOUNCER_INTERVAL(Integer.class, "announcer.interval"),
     ANNOUNCER_PREFIX(String.class, "announcer.prefix"),
     ANNOUNCER_ANNOUNCEMENTS(List.class, "announcer.announcements"),
+    //
+    CHATREACTION_ENABLED(Boolean.class, "chatreaction.enabled"),
+    CHATREACTION_INTERVAL(Integer.class, "chatreaction.interval"),
+    CHATREACTION_DURATION(Integer.class, "chatreaction.duration"),
+    CHATREACTION_LENGTH(Integer.class, "chatreaction.length"),
+    CHATREACTION_REWARD(Integer.class, "chatreaction.reward"),
+    CHATREACTION_MESSAGE(String.class, "chatreaction.message"),
+    CHATREACTION_BAR_MESSAGE(String.class, "chatreaction.bar_message"),
+    CHATREACTION_WIN_MESSAGE(String.class, "chatreaction.win_message"),
+    CHATREACTION_NO_WIN_MESSAGE(String.class, "chatreaction.no_win_message"),
     //
     EXPLOSIVE_RADIUS(Double.class, "explosive_radius"),
     FREECAM_TRIGGER_COUNT(Integer.class, "freecam_trigger_count"),
@@ -410,9 +416,9 @@ public enum ConfigEntry
         return getConfig().get(this, ConfigurationSection.class);
     }
 
-    private MainConfig getConfig()
+    private IMainConfig getConfig()
     {
-        return PluginProvider.get().config;
+        return PluginProvider.get().config();
     }
 
     /** Effective max component-graph nodes for cursed-text scanning (default 1024). */

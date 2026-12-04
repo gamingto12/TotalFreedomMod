@@ -30,6 +30,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 import org.apache.commons.io.FileUtils;
 
+import me.totalfreedom.api.world.WorldTime;
+import me.totalfreedom.api.world.WorldWeather;
+import me.totalfreedom.totalfreedommod.SavedFlags;
 import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.framework.PluginComponent;
 import me.totalfreedom.totalfreedommod.util.FLog;
@@ -98,12 +101,12 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
 
         if (world == null)
         {
-            FLog.warning("Could not load world: " + name);
+            FLog.warn("Could not load world: {}", name);
             return null;
         }
 
         placeWelcomeSign(world);
-        plugin.gr.enforceGameRuleDefaultsForWorld(world);
+        plugin.gameRules().enforceGameRuleDefaultsForWorld(world);
 
         return world;
     }
@@ -116,15 +119,15 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
     {
         wipeIfFlagged();
 
-        final Optional<GenerationProfile> profile = plugin.gs.profile(this.name);
+        final Optional<GenerationProfile> profile = plugin.generation().profile(this.name);
 
         if (profile.isEmpty())
         {
-            FLog.severe("No generation profile for world \"" + name + "\"; it will not be created.");
+            FLog.error("No generation profile for world \"{}\"; it will not be created.", name);
             return null;
         }
 
-        final Optional<String> fingerprint = plugin.gs.generationFingerprint(this.name);
+        final Optional<String> fingerprint = plugin.generation().generationFingerprint(this.name);
         fingerprint.ifPresent(this::archiveIfProfileChanged);
 
         final WorldSettings settings = profile.get().world();
@@ -175,7 +178,7 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         }
         catch (final IOException ex)
         {
-            FLog.warning("Could not read the profile marker for world \"" + name + "\", leaving its data as is: " + ex.getMessage());
+            FLog.warn("Could not read the profile marker for world \"{}\", leaving its data as is", name, ex);
             return;
         }
 
@@ -206,12 +209,11 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         try
         {
             Files.move(worldFolder.toPath(), target.toPath());
-            FLog.info("World \"" + name + "\"'s profile changed since it was last generated; archived its old data to \"" + target.getName() + "\".");
+            FLog.info("World \"{}\"'s profile changed since it was last generated; archived its old data to \"{}\".", name, target.getName());
         }
         catch (final IOException ex)
         {
-            FLog.severe("Could not archive stale data for world \"" + name + "\" (tried to move it to \"" + target.getName() + "\"): "
-                    + ex.getMessage() + ". It will be regenerated in place, which may show seams at existing chunk borders.");
+            FLog.error("Could not archive stale data for world \"{}\" (tried to move it to \"{}\"). It will be regenerated in place, which may show seams at existing chunk borders.", name, target.getName(), ex);
         }
     }
 
@@ -223,7 +225,7 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         }
         catch (final IOException ex)
         {
-            FLog.warning("Could not write the profile marker for world \"" + name + "\": " + ex.getMessage());
+            FLog.warn("Could not write the profile marker for world \"{}\"", name, ex);
         }
     }
 
@@ -233,7 +235,7 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         boolean doWipe = false;
         try
         {
-            doWipe = plugin.sf.getSavedFlag(flagKey);
+            doWipe = plugin.services().require(SavedFlags.class).getSavedFlag(flagKey);
         }
         catch (Exception ex)
         {
@@ -244,12 +246,12 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
 
         if (Bukkit.getServer().getWorld(this.name) != null)
         {
-            FLog.severe("Can't wipe " + this.name + ", it is already loaded.");
+            FLog.error("Can't wipe {}, it is already loaded.", this.name);
             return;
         }
 
-        FLog.info("Wiping " + this.name + ".");
-        plugin.sf.setSavedFlag(flagKey, false);
+        FLog.info("Wiping {}.", this.name);
+        plugin.services().require(SavedFlags.class).setSavedFlag(flagKey, false);
         FileUtils.deleteQuietly(worldFolder());
     }
 
@@ -307,7 +309,7 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
      */
     public boolean canAccessWorld(final Player player)
     {
-        final Optional<WorldSettings.Access> access = plugin.gs.profile(this.name).flatMap(p -> p.world().access());
+        final Optional<WorldSettings.Access> access = plugin.generation().profile(this.name).flatMap(p -> p.world().access());
 
         if (access.isEmpty())
             return true;
@@ -322,11 +324,11 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         Boolean cached = accessCache.get(player);
         if (cached == null)
         {
-            boolean canAccess = plugin.rm.hasPermission(player, access.get().permission());
+            boolean canAccess = plugin.ranks().hasPermission(player, access.get().permission());
             if (!canAccess)
             {
                 Player supervisor = guestList.get(player);
-                canAccess = supervisor != null && supervisor.isOnline() && plugin.al.isAdmin(supervisor);
+                canAccess = supervisor != null && supervisor.isOnline() && plugin.ranks().isAdmin(supervisor);
                 if (!canAccess)
                 {
                     guestList.remove(player);
@@ -340,12 +342,12 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
 
     public boolean addGuest(Player guest, Player supervisor)
     {
-        if (guest == supervisor || plugin.al.isAdmin(guest))
+        if (guest == supervisor || plugin.ranks().isAdmin(guest))
         {
             return false;
         }
 
-        if (plugin.al.isAdmin(supervisor))
+        if (plugin.ranks().isAdmin(supervisor))
         {
             guestList.put(guest, supervisor);
             wipeAccessCache();
@@ -435,7 +437,7 @@ public final class CustomWorld extends PluginComponent<TotalFreedomMod>
         if (lastTP == null || lastTP + TP_COOLDOWN_TIME <= currentTimeMillis)
         {
             teleportCooldown.put(player, currentTimeMillis);
-            FLog.info(player.getName() + " attempted to access " + this.name + ".");
+            FLog.info("{} attempted to access {}.", player.getName(), this.name);
             event.setTo(Bukkit.getWorlds().get(0).getSpawnLocation());
         }
         return false;

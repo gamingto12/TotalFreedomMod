@@ -1,5 +1,9 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
+import me.totalfreedom.totalfreedommod.bridge.CoreProtectBridge;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -14,8 +18,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.banning.Ban;
 import me.totalfreedom.totalfreedommod.cmd.internal.FuzzyMatch;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
-import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -44,7 +48,7 @@ public class Command_tempban extends FCommand
 
     /**
      * Takes everything after the player name as one greedy argument so the duration can be
-     * omitted. 
+     * omitted.
      * <p>
      * Brigadier cannot route an optional duration followed by a free-form reason; both
      * are string-like, so the sibling nodes would overlap and resolution would be order-dependent
@@ -111,7 +115,7 @@ public class Command_tempban extends FCommand
         if (isProtectedAdminByName(sender, canonicalName))
             return;
 
-        if (plugin().bm.getByUsername(canonicalName) != null)
+        if (plugin().bans().getByUsername(canonicalName) != null)
         {
             msg(sender, "<gray><player> is already banned.", Placeholder.unparsed("player", canonicalName));
             return;
@@ -121,7 +125,7 @@ public class Command_tempban extends FCommand
                 ? Ban.forPlayerName(canonicalName, sender, expiry, reason)
                 : BanCommandUtil.createFullBan(canonicalName, BanCommandUtil.getIps(player, data), sender, expiry, reason);
 
-        plugin().bm.addBan(ban);
+        plugin().bans().addBan(ban.issuedByStaff());
 
         if (!silent)
         {
@@ -131,17 +135,18 @@ public class Command_tempban extends FCommand
                         Formatter.booleanChoice("include_reason", reason != null && !reason.isEmpty()),
                         Placeholder.unparsed("reason", reason != null ? reason : "")
                     );
-
-            plugin().db.sendTBanMessage(sender.getName(), canonicalName, reason, expiry);
+            plugin().services()
+					.require(DiscordBridge.class)
+					.sendTBanMessage(sender.getName(), canonicalName, reason, expiry);
         }
 
         if (rollback)
-            plugin().cpb.rollbackAfterDisconnect(canonicalName);
+            plugin().bridges().require(CoreProtectBridge.class).rollbackAfterDisconnect(canonicalName);
 
-        if (data != null && plugin().al.getEntryByName(canonicalName) == null)
+        if (data != null && !data.isActiveStaff())
         {
             data.setStrikes(data.getStrikes() + 1);
-            plugin().pl.saveData(data);
+            plugin().players().saveData(data);
         }
 
         final List<String> ips = ban.getIps();
@@ -153,7 +158,7 @@ public class Command_tempban extends FCommand
                 {
                     if (!silent)
                         smitePlayer(target);
-                    
+
                     target.kick(ban.bakeKickMessage());
                 });
     }

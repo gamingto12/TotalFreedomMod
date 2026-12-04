@@ -2,6 +2,8 @@ package me.totalfreedom.totalfreedommod.blocking;
 
 import java.util.Optional;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -28,24 +30,24 @@ import org.bukkit.event.weather.LightningStrikeEvent;
 
 import me.totalfreedom.totalfreedommod.EntityWiper;
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
+import me.totalfreedom.totalfreedommod.bridge.EaglerBridge;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
 public class EventBlocker extends FreedomService
 {
 
-    public EventBlocker(TotalFreedomMod plugin)
+    public EventBlocker(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -145,19 +147,6 @@ public class EventBlocker extends FreedomService
     }
 
     @EventHandler(priority = EventPriority.HIGH)
-    public void onProjectileHit(ProjectileHitEvent event)
-    {
-        if (ConfigEntry.ALLOW_EXPLOSIONS.getBoolean())
-        {
-            Projectile entity = event.getEntity();
-            if (event.getEntityType() == EntityType.ARROW)
-            {
-                entity.getWorld().createExplosion(entity.getLocation(), 2F);
-            }
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH)
     public void onEntityDamage(EntityDamageEvent event)
     {
         EntityDamageEvent.DamageCause cause = event.getCause();
@@ -233,7 +222,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.HIGH)
     public void onSpawnerSpawn(SpawnerSpawnEvent event)
     {
-        if (plugin.gs.blocking(event.getEntity().getWorld().getName()).spawners())
+        if (plugin.generation().blocking(event.getEntity().getWorld().getName()).spawners())
         {
             event.setCancelled(true);
         }
@@ -242,7 +231,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.HIGH)
     public void onTrialSpawnerSpawn(TrialSpawnerSpawnEvent event)
     {
-        if (plugin.gs.blocking(event.getEntity().getWorld().getName()).spawners())
+        if (plugin.generation().blocking(event.getEntity().getWorld().getName()).spawners())
         {
             event.setCancelled(true);
         }
@@ -257,7 +246,7 @@ public class EventBlocker extends FreedomService
             return;
         }
 
-        if (event.getEntity() instanceof Monster && plugin.gs.blocking(event.getEntity().getWorld().getName()).monsters())
+        if (event.getEntity() instanceof Monster && plugin.generation().blocking(event.getEntity().getWorld().getName()).monsters())
         {
             event.setCancelled(true);
         }
@@ -266,7 +255,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.HIGH)
     public void onPortalCreate(PortalCreateEvent event)
     {
-        if (plugin.gs.blocking(event.getWorld().getName()).portalCreate())
+        if (plugin.generation().blocking(event.getWorld().getName()).portalCreate())
         {
             event.setCancelled(true);
         }
@@ -275,7 +264,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.HIGH)
     public void onPistonExtend(BlockPistonExtendEvent event)
     {
-        if (plugin.gs.blocking(event.getBlock().getWorld().getName()).pistons() || redstoneBlocked())
+        if (plugin.generation().blocking(event.getBlock().getWorld().getName()).pistons() || redstoneBlocked())
         {
             event.setCancelled(true);
         }
@@ -284,7 +273,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.HIGH)
     public void onPistonRetract(BlockPistonRetractEvent event)
     {
-        if (plugin.gs.blocking(event.getBlock().getWorld().getName()).pistons() || redstoneBlocked())
+        if (plugin.generation().blocking(event.getBlock().getWorld().getName()).pistons() || redstoneBlocked())
         {
             event.setCancelled(true);
         }
@@ -293,7 +282,7 @@ public class EventBlocker extends FreedomService
     @EventHandler(priority = EventPriority.NORMAL)
     public void onEntitySpawn(EntitySpawnEvent event)
     {
-        final Optional<Integer> max = plugin.gs.blocking(event.getLocation().getWorld().getName()).entitySpamMax();
+        final Optional<Integer> max = plugin.generation().blocking(event.getLocation().getWorld().getName()).entitySpamMax();
         if (max.isEmpty())
         {
             return;
@@ -376,7 +365,7 @@ public class EventBlocker extends FreedomService
         bolt.getWorld()
             .getPlayers()
             .stream()
-            .filter(plugin.egb::isEaglerPlayer)
+            .filter(plugin.bridges().require(EaglerBridge.class)::isEaglerPlayer)
             .forEach(player -> player.hideEntity(plugin, bolt));
     }
 

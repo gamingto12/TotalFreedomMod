@@ -6,10 +6,11 @@ import org.bukkit.entity.Player;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
-import me.totalfreedom.totalfreedommod.display.Displayable;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
+import me.totalfreedom.api.display.Displayable;
 import me.totalfreedom.totalfreedommod.rank.CustomRank;
 
 @Command(name = "rank", description = "Shows ranks", usage = "/<command> [player]")
@@ -31,8 +32,8 @@ public class Command_rank extends FCommand
     @Callback
     public void queryPlayer(CommandSender sender, Player player)
     {
-        final Displayable display = plugin().rm.getDisplay(player);
-        final CustomRank rank = plugin().rm.getEffectiveRank(player);
+        final Displayable display = plugin().ranks().getDisplay(player);
+        final CustomRank rank = plugin().ranks().getEffectiveRank(player);
 
         Component result = Component.text(player.getName() + " is ", NamedTextColor.AQUA)
                                     .append(display.getColoredLoginMessage());

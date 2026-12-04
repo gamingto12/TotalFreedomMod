@@ -1,5 +1,12 @@
 package me.totalfreedom.totalfreedommod.rank;
 
+import me.totalfreedom.api.title.ITitle;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.rank.IRankManager;
+import me.totalfreedom.api.rank.RankRole;
+
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
@@ -11,6 +18,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,7 +26,6 @@ import java.util.function.Consumer;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.TextComponent;
-import org.bukkit.GameMode;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -27,6 +34,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
@@ -45,25 +53,51 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.admin.Admin;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.display.Displayable;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.api.display.Displayable;
 import me.totalfreedom.totalfreedommod.sql.PersistenceQueue;
 import me.totalfreedom.totalfreedommod.sql.adapter.RankRepository;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.title.Title;
 import me.totalfreedom.totalfreedommod.util.*;
 
+import com.google.common.base.Function;
 import com.google.common.collect.Maps;
 import com.google.gson.reflect.TypeToken;
 
-public class RankManager extends FreedomService
+public class RankManager extends FreedomService implements IRankManager
 {
     public static final String RANKS_FILENAME = "ranks.json";
 
+    /**
+     * The value {@link #SENIOR_STATUS_NODE} held before it was renamed to
+     * {@code tfm.internal.senior}, kept only so {@link #migrateSeniorMarker(CustomRank)} can
+     * recognise a rank that already qualified as senior under it.
+     */
+    private static final String LEGACY_SENIOR_STATUS_NODE = "tfm.admin.senior.status";
+
+    /**
+     * The node that marked a rank as admin before admin standing became the
+     * {@link RankRegistry#ADMIN_MARKER} marker, kept only so {@link #migrateAdminMarker(CustomRank)}
+     * can carry a rank that still holds it over.
+     */
+    private static final String LEGACY_ADMIN_STATUS_NODE = "tfm.internal.admin";
+
     private static final Type RANK_MAP_TYPE = new TypeToken<Map<String, CustomRank>>() {}.getType();
     private static final long SHUTDOWN_FLUSH_TIMEOUT_MS = 10L * 1000L;
+
+    /**
+     * The node that marks a rank as admin-tier. Admin standing is a marker granted by
+     * {@code ranks.json} rather than a fixed tier, so a defined rank can hold it and a
+     * rename or re-tier of the shipped ranks does not strand this check.
+     */
+    public static final String ADMIN_STATUS_NODE = RankRegistry.ADMIN_MARKER;
+
+    /**
+     * The node that marks a rank as senior, granted the same way as {@link #ADMIN_STATUS_NODE}.
+     */
+    public static final String SENIOR_STATUS_NODE = "tfm.internal.senior";
 
     /**
      * All custom ranks, keyed by ID.
@@ -90,7 +124,7 @@ public class RankManager extends FreedomService
      */
     private final ChatInputHandler chatInputHandler = new ChatInputHandler();
 
-    public RankManager(TotalFreedomMod plugin)
+    public RankManager(FreedomAPI plugin)
     {
         super(plugin);
         this.registry = new RankRegistry(plugin, customRanks);
@@ -108,14 +142,18 @@ public class RankManager extends FreedomService
     private BukkitRunnable persistentMonitorTask = null;
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         loadRanks();
-        plugin.dm.whenReady(this::loadRanks);
+        plugin.database().whenReady(this::loadRanks);
 
-        if (plugin.csr != null)
+        // Other plugins ask whether a player is admin through this service. Guava's Function, as the
+        // admin list registered it, so existing lookups keep finding it.
+        server.getServicesManager().register(Function.class, (Function<Player, Boolean>) this::isAdmin, plugin, ServicePriority.Normal);
+
+        if (plugin.consoleSenders() != null)
         {
-            plugin.csr.load();
+            plugin.consoleSenders().load();
         }
 
         server.getScheduler().runTask(plugin, this::updateAllPlayerTeams);
@@ -128,7 +166,7 @@ public class RankManager extends FreedomService
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         // Save ranks before shutdown, then let the queue drain: a queued write landing after
         // the flush would restore a stale snapshot.
@@ -153,7 +191,7 @@ public class RankManager extends FreedomService
      */
     public void loadRanks()
     {
-        if (plugin.dm != null && plugin.dm.isInitialized())
+        if (plugin.database() != null && plugin.database().isInitialized())
         {
             loadFromSqlAsync();
             return;
@@ -164,8 +202,8 @@ public class RankManager extends FreedomService
 
     private void loadFromSqlAsync()
     {
-        final RankRepository repo = plugin.dm.getRankRepository();
-        plugin.dm.readAsync("RankManager/loadFromSql", repo.loadAllAsync(),
+        final RankRepository repo = plugin.database().getRankRepository();
+        plugin.database().readAsync("RankManager/loadFromSql", repo.loadAllAsync(),
                 loaded -> applyLoadedRanks(repo, loaded),
                 () ->
                 {
@@ -185,19 +223,20 @@ public class RankManager extends FreedomService
             // The bundled set only reached memory. Push it so a database that started empty ends
             // up holding the shipped ranks rather than staying empty until someone edits one.
             saveRanks();
-            plugin.al.cleanUpAfterSqlLoad();
+            plugin.players().cleanUpAfterSqlLoad();
             return;
         }
 
         customRanks.clear();
         customRanks.putAll(loaded);
+        selfHealLegacyMarkers();
         resolveInheritance();
         updateAllPlayerTeams();
         refreshConsoleBindings();
-        FLog.info(String.format("Loaded %d custom ranks from SQL database.", customRanks.size()));
+        FLog.info("Loaded {} custom ranks from SQL database.", customRanks.size());
 
         reconcileFromJsonIfNewer(repo);
-        plugin.al.cleanUpAfterSqlLoad();
+        plugin.players().cleanUpAfterSqlLoad();
     }
 
     public boolean isUsingSql()
@@ -216,8 +255,8 @@ public class RankManager extends FreedomService
      */
     private void refreshConsoleBindings()
     {
-        if (plugin.csr != null)
-            plugin.csr.load();
+        if (plugin.consoleSenders() != null)
+            plugin.consoleSenders().load();
     }
 
     private void loadFromJsonOrDefaults()
@@ -247,18 +286,17 @@ public class RankManager extends FreedomService
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(String.format("No bundled %s to install: %s", RANKS_FILENAME, ex.getMessage()));
+            FLog.error("No bundled {} to install", RANKS_FILENAME, ex);
             return;
         }
 
         if (!ranksFile.exists())
         {
-            FLog.severe(String.format("Could not install a default %s; all guarded commands will be denied.",
-                    RANKS_FILENAME));
+            FLog.error("Could not install a default {}; all guarded commands will be denied.", RANKS_FILENAME);
             return;
         }
 
-        FLog.info(String.format("Installed the default %s.", RANKS_FILENAME));
+        FLog.info("Installed the default {}.", RANKS_FILENAME);
         loadFromJson();
     }
 
@@ -271,12 +309,13 @@ public class RankManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe("Could not read " + RANKS_FILENAME + ": " + ex.getMessage());
+            FLog.error("Could not read {}", RANKS_FILENAME, ex);
         }
 
+        selfHealLegacyMarkers();
         resolveInheritance();
         updateAllPlayerTeams();
-        FLog.info("Loaded " + customRanks.size() + " custom ranks.");
+        FLog.info("Loaded {} custom ranks.", customRanks.size());
     }
 
     private Map<String, CustomRank> readJsonRanks() throws IOException
@@ -333,7 +372,7 @@ public class RankManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.warning(String.format("Failed to read %s: %s", RANKS_FILENAME, ex.getMessage()));
+            FLog.warn("Failed to read {}", RANKS_FILENAME);
             return;
         }
 
@@ -354,20 +393,19 @@ public class RankManager extends FreedomService
               .filter(Boolean::booleanValue)
               .flatMap(ignored ->
               {
-                FLog.info(String.format("%s is newer than the database; rebuilding it from the file's %d rank(s).",
-                                        RANKS_FILENAME, jsonRanks.size()));
+                FLog.info("{} is newer than the database; rebuilding it from the file's {} rank(s).",
+                        RANKS_FILENAME, jsonRanks.size());
                 return Flux.fromIterable(jsonRanks.values())
                            .concatMap(repo::save)
                            .then(repo.loadAllAsync())
                            .flatMapMany(existing -> Flux.fromIterable(existing.keySet()))
                            .filter(id -> !jsonRanks.containsKey(id))
                            .concatMap(repo::deleteAsync)
-                           .then(plugin.dm.syncMono("RankManager/applyReconciled", () -> applyReconciledRanks(jsonRanks)));
+                           .then(plugin.database().syncMono("RankManager/applyReconciled", () -> applyReconciledRanks(jsonRanks)));
               })
               .onErrorResume(ex ->
               {
-                  FLog.warning(String.format("Failed to reconcile %s into the database: %s",
-                                             RANKS_FILENAME, ex.getMessage()));
+                  FLog.warn("Failed to reconcile {} into the database: {}", RANKS_FILENAME, ex.getMessage());
                   return Mono.empty();
               })
               .then());
@@ -377,6 +415,7 @@ public class RankManager extends FreedomService
     {
         customRanks.clear();
         customRanks.putAll(jsonRanks);
+        selfHealLegacyMarkers();
         resolveInheritance();
         updateAllPlayerTeams();
         refreshConsoleBindings();
@@ -390,22 +429,20 @@ public class RankManager extends FreedomService
      */
     public void saveRanks()
     {
-        if (!usingSql || plugin.dm == null || !plugin.dm.isInitialized())
+        if (!usingSql || plugin.database() == null || !plugin.database().isInitialized())
         {
             writes.enqueue(writeJsonAsync());
             return;
         }
 
-        final RankRepository repo = plugin.dm.getRankRepository();
+        final RankRepository repo = plugin.database().getRankRepository();
         final List<CustomRank> snapshot = new ArrayList<>(customRanks.values());
 
         writes.enqueue(Flux.fromIterable(snapshot)
               .concatMap(rank -> repo.save(rank)
                                      .onErrorResume(ex ->
                                      {
-                                         FLog.severe(String.format("Could not save rank %s to SQL: %s",
-                                                                   rank.getId(), 
-                                                                   ex.getMessage()));
+                                         FLog.error("Could not save rank {} to SQL", rank.getId(), ex);
                                          return Mono.empty();
                                      }))
               .then(writeJsonAsync()));
@@ -434,7 +471,7 @@ public class RankManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe(String.format("Could not save %s: %s", RANKS_FILENAME, ex.getMessage()));
+            FLog.error("Could not save {}: {}", RANKS_FILENAME, ex);
         }
     }
 
@@ -449,8 +486,55 @@ public class RankManager extends FreedomService
 
         customRanks.values()
                    .forEach(rank -> rank.setResolvedPermissions(collectPermissions(rank, new HashSet<>())));
-
         registry.reindex();
+    }
+
+    /**
+     * One-time self-heal for a server upgrading from before the admin marker and
+     * {@code tfm.internal.senior} existed, run only right after ranks are populated from storage and
+     * before the first {@link #resolveInheritance()} of that load. A rank that already qualified as
+     * admin (it holds {@link #LEGACY_ADMIN_STATUS_NODE}) or senior (it already granted the old,
+     * wildcarded {@link #LEGACY_SENIOR_STATUS_NODE}) is granted the node it now takes the place of,
+     * so staff do not lose standing the moment this ships. A stored {@code admin: true} flag is
+     * handled separately by {@link CustomRank#absorbLegacyAdmin()}.
+     * <p>
+     * Deliberately not folded into {@link #resolveInheritance()}: that method also runs after live
+     * edits such as {@code /rankconfig remperm}, and re-granting the node a staff member just removed
+     * would defeat the edit.
+     */
+    private void selfHealLegacyMarkers()
+    {
+        customRanks.values()
+                   .forEach(rank -> rank.setResolvedPermissions(collectPermissions(rank, new HashSet<>())));
+        registry.reindex();
+
+        customRanks.values().forEach(rank ->
+        {
+            migrateAdminMarker(rank);
+            migrateSeniorMarker(rank);
+        });
+    }
+
+    private void migrateAdminMarker(CustomRank rank)
+    {
+        if (!rank.hasPermission(LEGACY_ADMIN_STATUS_NODE))
+            return;
+
+        FLog.info("Rank '{}' holds {}; replacing it with the {} marker.",
+                rank.getId(), LEGACY_ADMIN_STATUS_NODE, ADMIN_STATUS_NODE);
+        rank.removePermission(LEGACY_ADMIN_STATUS_NODE);
+        rank.addPermission(ADMIN_STATUS_NODE);
+    }
+
+    private void migrateSeniorMarker(CustomRank rank)
+    {
+        if (rank.hasPermission(SENIOR_STATUS_NODE)
+            || !registry.getTrie().grants(rank.getId(), LEGACY_SENIOR_STATUS_NODE))
+            return;
+
+        FLog.info("Rank '{}' already qualified as senior without the {} node; granting it automatically.",
+                rank.getId(), SENIOR_STATUS_NODE);
+        rank.addPermission(SENIOR_STATUS_NODE);
     }
 
     private Set<String> collectPermissions(CustomRank rank, Set<String> visited)
@@ -460,7 +544,7 @@ public class RankManager extends FreedomService
 
         if (visited.contains(rank.getId()))
         {
-            FLog.warning("Circular inheritance detected for rank: " + rank.getId());
+            FLog.warn("Circular inheritance detected for rank: {}", rank.getId());
             return Set.of();
         }
         visited.add(rank.getId());
@@ -471,7 +555,7 @@ public class RankManager extends FreedomService
         {
             CustomRank parent = customRanks.get(rank.getInheritFrom().toLowerCase());
             if (parent == null)
-                FLog.warning("Rank '" + rank.getId() + "' inherits from non-existent rank: " + rank.getInheritFrom());
+                FLog.warn("Rank '{}' inherits from non-existent rank: {}", rank.getId(), rank.getInheritFrom());
             else
                 perms.addAll(collectPermissions(parent, visited));
         }
@@ -490,15 +574,13 @@ public class RankManager extends FreedomService
 
     private CustomRank getAssignedAdminRank(Player player)
     {
-        if (plugin.al.isAdminImpostor(player))
+        if (plugin.players().isImpostor(player))
             return null;
 
-        final Admin admin = plugin.al.getAdmin(player);
-
-        if (admin == null || !admin.isActive())
-            return null;
-
-        return getCustomRank(admin.getRankId());
+        return plugin.players().getVerifiedStaff(player)
+                     .flatMap(PlayerData::getRankId)
+                     .map(this::getCustomRank)
+                     .orElse(null);
     }
 
     public void updatePlayerTeam(Player player)
@@ -511,9 +593,9 @@ public class RankManager extends FreedomService
         final Scoreboard scoreboard = manager.getMainScoreboard();
         final Team currentTeam = scoreboard.getEntryTeam(player.getName());
         final CustomRank rank = getAssignedAdminRank(player);
-        final Title title = plugin.tm == null || plugin.al.isAdminImpostor(player)
+        final ITitle title = plugin.titles() == null || plugin.players().isImpostor(player)
                 ? null
-                : plugin.tm.getDisplayTitle(player);
+                : plugin.titles().getDisplayTitle(player);
 
         final boolean admin = rank != null && registry.hasMarker(rank, RankRegistry.ADMIN_TAG);
 
@@ -567,7 +649,7 @@ public class RankManager extends FreedomService
      * A team name for one rank and title pair. Titles order by weight, then by the holder's rank
      * level, and a hash of the pair keeps each pair distinct within the 16 character limit.
      */
-    private static String createTitleTeamName(final String rankTeamName, final int rankLevel, final Title title)
+    private static String createTitleTeamName(final String rankTeamName, final int rankLevel, final ITitle title)
     {
         return String.format("0%02d%02d_%08x",
                 sortSlot(title.getWeight()),
@@ -608,7 +690,10 @@ public class RankManager extends FreedomService
     public void updateAllPlayerTeams()
     {
         for (Player player : server.getOnlinePlayers())
+        {
             updatePlayerTeam(player);
+            player.updateCommands();
+        }
     }
 
     /**
@@ -649,15 +734,13 @@ public class RankManager extends FreedomService
         if (removed == null)
             return false;
 
-        if (usingSql && plugin.dm != null && plugin.dm.isInitialized())
+        if (usingSql && plugin.database() != null && plugin.database().isInitialized())
         {
-            writes.enqueue(plugin.dm.getRankRepository()
+            writes.enqueue(plugin.database().getRankRepository()
                   .deleteAsync(removed.getId())
                   .onErrorResume(ex ->
                   {
-                      FLog.severe(String.format("Could not delete rank %s from SQL: %s",
-                                                removed.getId(), 
-                                                ex.getMessage()));
+                      FLog.error("Could not delete rank {} from SQL", removed.getId(), ex);
                       return Mono.empty();
                   })
                   .then());
@@ -690,6 +773,38 @@ public class RankManager extends FreedomService
     public boolean hasPermission(CommandSender sender, String permission)
     {
         return registry.satisfies(sender, permission);
+    }
+
+    /**
+     * Whether {@code sender} counts as admin.
+     * <p>
+     * Asked as a capability rather than as a sender-type or rank comparison, because no rank is
+     * named in code any more: whichever ranks {@code ranks.json} grants {@link #ADMIN_STATUS_NODE}
+     * to are the admin ones, including any custom definitions. Console resolves through the rank
+     * system the same way (see {@code RankRole#CONSOLE_FLOOR}), so it needs no special case here.
+     */
+    public boolean isAdmin(CommandSender sender)
+    {
+        return hasPermission(sender, ADMIN_STATUS_NODE);
+    }
+
+    /**
+     * Whether {@code sender} counts as a senior admin, asked the same way as {@link #isAdmin}.
+     */
+    public boolean isSeniorAdmin(CommandSender sender)
+    {
+        return hasPermission(sender, SENIOR_STATUS_NODE);
+    }
+
+    /**
+     * The senior test applied to a rank id rather than a live sender, for staff who aren't online
+     * to be asked.
+     */
+    public boolean grantsSeniorStatus(String rankId)
+    {
+        return registry.byId(rankId)
+                       .map(rank -> registry.satisfies(rank, SENIOR_STATUS_NODE))
+                       .orElse(false);
     }
 
     /**
@@ -818,7 +933,7 @@ public class RankManager extends FreedomService
             catch (Exception ex)
             {
                 player.sendMessage(Component.text("Error processing input: " + ex.getMessage()).color(NamedTextColor.RED));
-                FLog.warning("Error in chat input callback: " + ex.getMessage());
+                FLog.warn("Error in chat input callback", ex);
             }
 
             return true;
@@ -1052,7 +1167,7 @@ public class RankManager extends FreedomService
                     for (Player player : server.getOnlinePlayers())
                     {
                         // Skip admins and players who should not be OP
-                        if (plugin.al.isAdmin(player) || plugin.al.isAdminImpostor(player))
+                        if (isAdmin(player) || plugin.players().isImpostor(player))
                             continue;
 
                         // Re-OP players who lost OP status
@@ -1076,7 +1191,7 @@ public class RankManager extends FreedomService
 
 
         // Skip admins and impostors
-        if (plugin.al.isAdmin(player) || plugin.al.isAdminImpostor(player))
+        if (isAdmin(player) || plugin.players().isImpostor(player))
             return;
 
         // Only ensure OP if auto-OP is enabled
@@ -1105,7 +1220,7 @@ public class RankManager extends FreedomService
                 @Override
                 public void run()
                 {
-                    if (player.isOnline() && !plugin.al.isAdmin(player) && !plugin.al.isAdminImpostor(player))
+                    if (player.isOnline() && !isAdmin(player) && !plugin.players().isImpostor(player))
                     {
                         try
                         {
@@ -1136,27 +1251,16 @@ public class RankManager extends FreedomService
             return registry.forSender(sender).orElse(null);
         }
 
-        if (plugin.al.isAdminImpostor(player))
+        if (plugin.players().isImpostor(player))
         {
             return registry.byRole(RankRole.IMPOSTOR).orElse(null);
         }
 
         // A held title outranks the player's rank for display purposes: a title is the identity
         // people recognise ("Master Builder"), while the rank underneath is only what they may do.
-        final Displayable title = plugin.tm == null ? null : plugin.tm.getDisplayTitle(player);
+        final Displayable title = plugin.titles() == null ? null : plugin.titles().getDisplayTitle(player);
 
         return title != null ? title : registry.forSender(player).orElse(null);
-    }
-
-    /**
-     * The login line announcing an impostor, falling back to plain wording when the registry has no
-     * impostor rank to style it with.
-     */
-    private Component impostorLoginMessage()
-    {
-        return registry.byRole(RankRole.IMPOSTOR)
-                       .map(CustomRank::getColoredLoginMessage)
-                       .orElseGet(() -> Component.text("an Impostor").color(NamedTextColor.YELLOW));
     }
 
     /**
@@ -1177,10 +1281,10 @@ public class RankManager extends FreedomService
     public void onPlayerJoinAutoOp(PlayerJoinEvent event)
     {
         final Player player = event.getPlayer();
-        final boolean isAdmin = plugin.al.isAdmin(player);
+        final boolean isAdmin = isAdmin(player);
 
         // Skip admins and impostors
-        if (isAdmin || plugin.al.isAdminImpostor(player))
+        if (isAdmin || plugin.players().isImpostor(player))
         {
             return;
         }
@@ -1197,116 +1301,64 @@ public class RankManager extends FreedomService
     public void onPlayerJoin(PlayerJoinEvent event)
     {
         final Player player = event.getPlayer();
-        //plugin.pl.getData(player);
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
-
-        // Unban admins
-        boolean isAdmin = plugin.al.isAdmin(player);
-        if (isAdmin)
-        {
-            // Verify strict IP match
-            if (!plugin.al.isIdentityMatched(player))
-            {
-                Component warningMsg = Component.text("Warning: " + player.getName() + " is an admin, but is using an account not registered to one of their ip-list.")
-                        .color(NamedTextColor.RED);
-                FUtil.bcastMsg(warningMsg);
-                fPlayer.setSuperadminIdVerified(false);
-            }
-            else
-            {
-                fPlayer.setSuperadminIdVerified(true);
-                plugin.al.updateLastLogin(player);
-            }
-        }
 
         updatePlayerTeam(player);
 
-        // Handle impostors
-        if (plugin.al.isAdminImpostor(player))
+        if (plugin.players().isImpostor(player))
         {
-            Component impostorMsg = Component.text(player.getName() + " is ")
-                    .color(NamedTextColor.AQUA)
-                    .append(impostorLoginMessage());
-            FUtil.bcastMsg(impostorMsg);
-            if (plugin.db != null)
-            {
-                plugin.db.relayLoginMessage(impostorMsg);
-            }
-
-            Component warningMsg = Component.text("Warning: " + player.getName() + " has been flagged as an impostor and has been frozen!")
-                    .color(NamedTextColor.RED);
-            FUtil.bcastMsg(warningMsg);
-
-            player.getInventory().clear();
             player.setOp(false);
-            player.setGameMode(GameMode.SURVIVAL);
-            plugin.pl.getPlayer(player).getFreezeData().setFrozen(true);
+            MessageUtils.send(player, "<red>This name belongs to a staff member. If that's you, ask an admin to verify you; otherwise please use another name.");
 
-            Component playerMsg = Component.text("You are marked as an impostor, please verify yourself!")
-                    .color(NamedTextColor.RED);
-            player.sendMessage(playerMsg);
+            server.getOnlinePlayers()
+                  .stream()
+                  .filter(this::isAdmin)
+                  .forEach(admin -> MessageUtils.send(admin,
+                            "<gray>[Verify] <white><player></white> joined on a staff record from an address it doesn't trust. If it's them, verify from console with <yellow>/saconfig add <player></yellow>.",
+                            Placeholder.unparsed("player", player.getName())));
 
-            if (plugin.db != null)
-            {
-                plugin.db.offerImpostorVerification(player);
-            }
+            plugin.services().require(DiscordBridge.class).offerImpostorVerification(player);
             return;
         }
 
         // Announce admins, and anyone holding a title worth announcing. The hardcoded developer
         // list used to stand in for the latter; a title says the same thing as data instead.
-        if (isAdmin || (plugin.tm != null && plugin.tm.getDisplayTitle(player) != null))
+        final boolean isAdmin = isAdmin(player);
+        if (isAdmin || (plugin.titles() != null && plugin.titles().getDisplayTitle(player) != null))
         {
             final Displayable display = getDisplay(player);
             Component loginMsg = formatLoginMessage(player);
             FUtil.bcastMsg(loginMsg);
-            if (plugin.db != null)
+            if (plugin.services().require(DiscordBridge.class) != null)
             {
-                plugin.db.relayLoginMessage(loginMsg);
+                plugin.services().require(DiscordBridge.class).relayLoginMessage(loginMsg);
             }
 
             // Skip rank tag when the player has a saved custom tag.
-            final String savedTag = plugin.pl.getData(player).getSavedTag();
+            final String savedTag = plugin.players().getData(player).getSavedTag();
             if (savedTag == null)
             {
                 String tagLegacy = AdventureUtil.componentToLegacySection(display.getColoredTag());
-                plugin.pl.getPlayer(player).setTag(tagLegacy);
+                plugin.players().getData(player).setTag(tagLegacy);
             }
 
         }
     }
 
-    /**
-     * Undoes the impostor treatment once {@code player} has been verified as the admin their name
-     * belongs to. The inventory the impostor join cleared is not recoverable.
-     */
-    public void restoreVerifiedAdmin(final Player player)
-    {
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
-
-        fPlayer.getFreezeData().setFrozen(false);
-        fPlayer.setSuperadminIdVerified(true);
-        plugin.al.updateLastLogin(player);
-        updatePlayerTeam(player);
-
-        player.sendMessage(Component.text("You have been verified as an admin.", NamedTextColor.GREEN));
-    }
-
     public Component formatLoginMessage(Player player)
     {
         final Displayable display = getDisplay(player);
-        final boolean isAdmin = plugin.al.isAdmin(player);
         Component loginMsg = Component.text(player.getName() + " is ")
                 .color(NamedTextColor.AQUA)
                 .append(display.getColoredLoginMessage());
 
-        if (isAdmin)
+        final Optional<PlayerData> staff = plugin.players().getVerifiedStaff(player);
+        if (staff.isPresent())
         {
-            Admin admin = plugin.al.getAdmin(player);
-            if (admin.hasLoginMessage())
+            final PlayerData admin = staff.get();
+            if (admin.getLoginMessage().isPresent())
             {
                 // Temporary measure to convert old tags to the preferred MiniMessage system and update database
-                String loginMessage = admin.getLoginMessage();
+                String loginMessage = admin.getLoginMessage().get();
                 if (loginMessage.contains("%name%") || loginMessage.contains("%rank%") || loginMessage.contains("%coloredrank%"))
                 {
                     loginMessage = loginMessage
@@ -1315,8 +1367,7 @@ public class RankManager extends FreedomService
                             .replace("%coloredrank%", "<colored_rank>");
 
                     admin.setLoginMessage(loginMessage);
-                    plugin.al.saveAsync();
-                    plugin.al.updateTables();
+                    plugin.players().saveData(admin);
                 }
 
                 loginMsg = AdventureUtil.addLinks(
@@ -1336,7 +1387,7 @@ public class RankManager extends FreedomService
     public void onPlayerRespawn(PlayerRespawnEvent event)
     {
         final Player player = event.getPlayer();
-        if (ConfigEntry.AUTO_OP_ENABLED.getBoolean() && !plugin.al.isAdmin(player) && !plugin.al.isAdminImpostor(player))
+        if (ConfigEntry.AUTO_OP_ENABLED.getBoolean() && !isAdmin(player) && !plugin.players().isImpostor(player))
         {
             // Re-verify OP after respawn
             ensureOp(player);
@@ -1347,7 +1398,7 @@ public class RankManager extends FreedomService
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event)
     {
         final Player player = event.getPlayer();
-        if (ConfigEntry.AUTO_OP_ENABLED.getBoolean() && !plugin.al.isAdmin(player) && !plugin.al.isAdminImpostor(player))
+        if (ConfigEntry.AUTO_OP_ENABLED.getBoolean() && !isAdmin(player) && !plugin.players().isImpostor(player))
         {
             // Re-verify OP after world change
             ensureOp(player);

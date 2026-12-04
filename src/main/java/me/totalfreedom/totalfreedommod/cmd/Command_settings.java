@@ -6,13 +6,16 @@ import java.util.function.Consumer;
 
 import org.bukkit.GameRules;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.PluginProvider;
+import me.totalfreedom.totalfreedommod.cmd.internal.PermissionGate;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
 import static me.totalfreedom.totalfreedommod.config.ConfigEntry.*;
@@ -230,7 +233,7 @@ public class Command_settings extends FCommand
         LAVA_PLACE("lavaplace", "Lava Placement", ALLOW_LAVA_PLACE),
         SIGN_PLACE("signplace", "Sign Placement", ALLOW_SIGN_PLACE),
         WATER_PLACE("waterplace", "Water Placement", ALLOW_WATER_PLACE),
-        FIRE_SPREAD("firespread", "Fire Spreading", ALLOW_FIRE_SPREAD, c -> PluginProvider.get().gr.setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, c.getBoolean() ? 128 : 0)),
+        FIRE_SPREAD("firespread", "Fire Spreading", ALLOW_FIRE_SPREAD, c -> PluginProvider.get().gameRules().setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, c.getBoolean() ? 128 : 0)),
         FLUID_SPREAD("fluidspread", "Fluid Spreading", ALLOW_FLUID_SPREAD),
 
         LAVA_DAMAGE("lavadmg", "Lava Damage", ALLOW_LAVA_DAMAGE),
@@ -294,15 +297,12 @@ public class Command_settings extends FCommand
          */
         void checkSource(final CommandSender sender)
         {
-            if (requiredSource == SourceType.ONLY_CONSOLE && sender instanceof Player)
-            {
-                throw new CommandFailException(displayable + " can only be changed from the console.");
-            }
+            if (PermissionGate.matchesSource(sender, requiredSource))
+                return;
 
-            if (requiredSource == SourceType.ONLY_IN_GAME && !(sender instanceof Player))
-            {
-                throw new CommandFailException(displayable + " can only be changed in-game.");
-            }
+            throw new CommandFailException(requiredSource == SourceType.ONLY_CONSOLE
+                    ? displayable + " can only be changed from the console."
+                    : displayable + " can only be changed in-game.");
         }
 
         String getFlag()

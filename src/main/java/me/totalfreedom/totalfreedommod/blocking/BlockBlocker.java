@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.blocking;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import org.bukkit.Material;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
@@ -14,7 +16,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.blocking.sign.SignBlocks;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FLog;
@@ -23,18 +24,18 @@ import me.totalfreedom.totalfreedommod.util.FUtil;
 public class BlockBlocker extends FreedomService
 {
 
-    public BlockBlocker(TotalFreedomMod plugin)
+    public BlockBlocker(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -61,7 +62,7 @@ public class BlockBlocker extends FreedomService
             {
                 if (ConfigEntry.ALLOW_LAVA_PLACE.getBoolean())
                 {
-                    FLog.info(String.format("%s placed lava @ %s", player.getName(), FUtil.formatLocation(event.getBlock().getLocation())));
+                    FLog.info("{} placed lava @ {}", player.getName(), FUtil.formatLocation(event.getBlock().getLocation()));
 
                     player.getInventory().clear(player.getInventory().getHeldItemSlot());
                 }
@@ -78,7 +79,7 @@ public class BlockBlocker extends FreedomService
             {
                 if (ConfigEntry.ALLOW_WATER_PLACE.getBoolean())
                 {
-                    FLog.info(String.format("%s placed water @ %s", player.getName(), FUtil.formatLocation(event.getBlock().getLocation())));
+                    FLog.info("{} placed water @ {}", player.getName(), FUtil.formatLocation(event.getBlock().getLocation()));
 
                     player.getInventory().clear(player.getInventory().getHeldItemSlot());
                 }
@@ -95,7 +96,7 @@ public class BlockBlocker extends FreedomService
             {
                 if (ConfigEntry.ALLOW_FIRE_PLACE.getBoolean())
                 {
-                    FLog.info(String.format("%s placed fire @ %s", player.getName(), FUtil.formatLocation(event.getBlock().getLocation())));
+                    FLog.info("{} placed fire @ {}", player.getName(), FUtil.formatLocation(event.getBlock().getLocation()));
 
                     player.getInventory().clear(player.getInventory().getHeldItemSlot());
                 }
@@ -112,7 +113,7 @@ public class BlockBlocker extends FreedomService
             {
                 if (ConfigEntry.ALLOW_EXPLOSIONS.getBoolean())
                 {
-                    FLog.info(String.format("%s placed TNT @ %s", player.getName(), FUtil.formatLocation(event.getBlock().getLocation())));
+                    FLog.info("{} placed TNT @ {}", player.getName(), FUtil.formatLocation(event.getBlock().getLocation()));
 
                     player.getInventory().clear(player.getInventory().getHeldItemSlot());
                 }
@@ -127,7 +128,7 @@ public class BlockBlocker extends FreedomService
             }
             case SPAWNER:
             {
-                if (plugin.gs.blocking(event.getBlock().getWorld().getName()).spawnerPlace())
+                if (plugin.generation().blocking(event.getBlock().getWorld().getName()).spawnerPlace())
                 {
                     player.sendMessage(Component.text("Spawners are currently disabled.", NamedTextColor.GRAY));
 

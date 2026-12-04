@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.Locale;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -16,7 +18,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.player.ChatSpamData;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import me.totalfreedom.totalfreedommod.util.FSync;
 import me.totalfreedom.totalfreedommod.util.FUtil;
@@ -29,19 +31,21 @@ public class AntiSpam extends FreedomService
 
     private static final long WARN_INTERVAL_MS = 2500L;
 
-    public AntiSpam(TotalFreedomMod plugin)
+    public AntiSpam(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
+        // unneeded
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
+        // unneeded
     }
 
     private static boolean enabled()
@@ -61,35 +65,32 @@ public class AntiSpam extends FreedomService
         {
             return;
         }
+
         final Player player = event.getPlayer();
-        final String message = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
-
-        final FPlayer playerdata = plugin.pl.getPlayerSync(player);
-
+        final PlayerData playerdata = plugin.players().getData(player);
         final int count = playerdata.incrementAndGetMsgCount();
+
         if (count >= limit())
         {
             event.setCancelled(true);
-            if (count == limit())
-            {
-                FSync.bcastMsg(player.getName() + " was automatically kicked for spamming chat.", NamedTextColor.RED);
-                FSync.autoEject(player, "Kicked for spamming chat.");
-            }
+            FSync.ejectIf(player,
+                    "chat_spam",
+                    "was spamming chat",
+                    "Kicked for spamming chat.",
+                    () -> count == limit());
             return;
         }
 
+        final String message = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
         if (blockIfChatSpam(player, playerdata, message))
         {
             event.setCancelled(true);
-            return;
         }
-
-        playerdata.setLastMessage(message);
     }
 
-    private boolean blockIfChatSpam(Player player, FPlayer playerdata, String message)
+    private boolean blockIfChatSpam(Player player, PlayerData playerdata, String message)
     {
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
         {
             return false;
         }
@@ -211,30 +212,28 @@ public class AntiSpam extends FreedomService
             return;
         }
         final Player player = event.getPlayer();
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
+        final PlayerData playerData = plugin.players().getData(player);
 
-        if (fPlayer.allCommandsBlocked())
+        if (playerData.isCommandsBlocked())
         {
             FUtil.playerMsg(player, "Your commands have been blocked by an admin.", NamedTextColor.RED);
             event.setCancelled(true);
             return;
         }
 
-        final int count = fPlayer.incrementAndGetMsgCount();
-        if (count >= limit())
+        if (plugin.autoEject().ejectIf(player,
+                "command_spam",
+                "was spamming commands",
+                "Kicked for spamming commands.",
+                () -> playerData.incrementAndGetMsgCount() >= limit()))
         {
             event.setCancelled(true);
-            if (count == limit())
-            {
-                FUtil.bcastMsg(player.getName() + " was automatically kicked for spamming commands.", NamedTextColor.RED);
-                plugin.ae.autoEject(player, "Kicked for spamming commands.");
-            }
             return;
         }
 
         final String commandLine = event.getMessage();
         if (isBroadcastCommand(commandLine)
-                && blockIfChatSpam(player, fPlayer, broadcastBody(commandLine)))
+                && blockIfChatSpam(player, playerData, broadcastBody(commandLine)))
         {
             event.setCancelled(true);
         }

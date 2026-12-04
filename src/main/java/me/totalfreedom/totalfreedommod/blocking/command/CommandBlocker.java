@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.blocking.command;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -17,7 +19,6 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.blocking.command.CommandBlockerEntry.PatternToken;
 import me.totalfreedom.totalfreedommod.blocking.command.CommandBlockerEntry.TokenType;
 import me.totalfreedom.totalfreedommod.cmd.internal.CommandHolder;
@@ -44,19 +45,19 @@ public class CommandBlocker extends FreedomService
             Comparator.<CommandBlockerEntry>comparingInt(CommandBlockerEntry::literalTokenCount).reversed()
                     .thenComparing(Comparator.<CommandBlockerEntry>comparingInt(CommandBlockerEntry::patternTokenCount).reversed());
 
-    public CommandBlocker(TotalFreedomMod plugin)
+    public CommandBlocker(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         load();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         entriesByBaseCommand.clear();
     }
@@ -70,7 +71,7 @@ public class CommandBlocker extends FreedomService
         final CommandMap commandMap = getCommandMap();
         if (commandMap == null)
         {
-            FLog.severe("Error loading commandMap.");
+            FLog.error("Error loading commandMap.");
             return;
         }
 
@@ -82,7 +83,7 @@ public class CommandBlocker extends FreedomService
             final String[] parts = rawEntry.split(":");
             if (parts.length < 3 || parts.length > 4)
             {
-                FLog.warning("Invalid command blocker entry: " + rawEntry);
+                FLog.warn("Invalid command blocker entry: {}", rawEntry);
                 continue;
             }
 
@@ -93,7 +94,7 @@ public class CommandBlocker extends FreedomService
 
             if (rank == null || action == null || commandSpec == null || commandSpec.isEmpty())
             {
-                FLog.warning("Invalid command blocker entry: " + rawEntry);
+                FLog.warn("Invalid command blocker entry: {}", rawEntry);
                 continue;
             }
 
@@ -117,7 +118,7 @@ public class CommandBlocker extends FreedomService
                 PatternToken token = PatternToken.of(specParts[i]);
                 if (token.type == TokenType.MULTI && i != specParts.length - 1)
                 {
-                    FLog.warning("Invalid command blocker entry (\"{*}\" may only appear as the last token): " + rawEntry);
+                    FLog.warn("Invalid command blocker entry (\"{*}\" may only appear as the last token): {}", rawEntry);
                     malformed = true;
                     break;
                 }
@@ -157,7 +158,7 @@ public class CommandBlocker extends FreedomService
             bucket.sort(MOST_SPECIFIC_FIRST);
         }
 
-        FLog.info("Loaded " + loadedCount + " blocked commands (" + (loadedCount - unknownCommands.size()) + " known).");
+        FLog.info("Loaded {} blocked commands ({} known).", loadedCount, loadedCount - unknownCommands.size());
     }
 
     private void registerEntry(String baseCommand, CommandBlockerEntry entry)
@@ -195,7 +196,7 @@ public class CommandBlocker extends FreedomService
         final Player player = event.getPlayer();
         final String command = event.getMessage();
 
-        if (!plugin.al.isAdmin(player) && containsRestrictedTarget(command))
+        if (!plugin.ranks().isAdmin(player) && containsRestrictedTarget(command))
         {
             FUtil.playerMsg(player, "You may not use player selectors in commands.");
             event.setCancelled(true);
@@ -239,7 +240,7 @@ public class CommandBlocker extends FreedomService
         final boolean isCommandBlockHolder = sender instanceof BlockCommandSender || sender instanceof CommandMinecart;
 
         final String rawCommand = event.getCommand();
-        if (rawCommand == null || rawCommand.isEmpty())
+        if (rawCommand.isEmpty())
         {
             return;
         }
@@ -286,9 +287,8 @@ public class CommandBlocker extends FreedomService
 
         if (lastServerCommandBlockWarningTick == 0L || nowTick - lastServerCommandBlockWarningTick >= intervalTicks)
         {
-            FLog.warning("[TFM] Blocked " + blockedServerCommandsSinceLastWarning
-                    + " server-side command(s) from " + sender.getClass().getSimpleName()
-                    + " (\"" + sender.getName() + "\"). Last: " + rawCommand);
+            FLog.warn("[TFM] Blocked {} server-side command(s) from {} (\"{}\"). Last: {}",
+                    blockedServerCommandsSinceLastWarning, sender.getClass().getSimpleName(), sender.getName(), rawCommand);
 
             lastServerCommandBlockWarningTick = nowTick;
             blockedServerCommandsSinceLastWarning = 0L;
@@ -360,8 +360,8 @@ public class CommandBlocker extends FreedomService
         // Admins may pass -1 to anything; others only to commands they hold the node for,
         // keyed like the blocker bypass nodes (e.g. tfm.blocker.negative_one./limit for //limit -1).
         final boolean bypassNegativeOneBlock = sender instanceof Player player
-                && (plugin.al.isAdmin(player)
-                || plugin.rm.hasPermission(player, String.format("tfm.blocker.negative_one.%s", commandParts[0])));
+                && (plugin.ranks().isAdmin(player)
+                || plugin.ranks().hasPermission(player, String.format("tfm.blocker.negative_one.%s", commandParts[0])));
 
         if (!bypassNegativeOneBlock)
         {
@@ -420,7 +420,7 @@ public class CommandBlocker extends FreedomService
         }
 
         if (!ignoreRank && (match.getRank().hasPermission(sender)
-                || plugin.rm.hasPermission(sender, match.getBypassNode())))
+                || plugin.ranks().hasPermission(sender, match.getBypassNode())))
         {
             return false;
         }

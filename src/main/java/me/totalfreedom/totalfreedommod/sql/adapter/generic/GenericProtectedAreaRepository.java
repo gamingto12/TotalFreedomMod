@@ -3,7 +3,6 @@ package me.totalfreedom.totalfreedommod.sql.adapter.generic;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -238,7 +237,7 @@ public class GenericProtectedAreaRepository implements ProtectedAreaRepository
         }
         catch (CantFindWorldException ex)
         {
-            FLog.warning(ex.getMessage());
+            FLog.warn(ex.getMessage());
             return null;
         }
     }

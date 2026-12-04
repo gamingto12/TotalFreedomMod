@@ -36,7 +36,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.ansi.ANSIComponentSerializer;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
+import me.totalfreedom.api.PluginProvider;
 import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
@@ -186,7 +186,7 @@ public class FUtil
 
         for (File dump : coreDumps)
         {
-            FLog.info("Removing core dump file: " + dump.getName());
+            FLog.info("Removing core dump file {}", dump.getName());
             dump.delete();
         }
     }
@@ -369,8 +369,7 @@ public class FUtil
         {
             return ip;
         }
-        if (sender != null && PluginProvider.get().rm != null
-                && PluginProvider.get().rm.hasPermission(sender, "tfm.manage.showips"))
+        if (sender != null && PluginProvider.get().ranks().hasPermission(sender, "tfm.manage.showips"))
         {
             return ip;
         }
@@ -535,7 +534,7 @@ public class FUtil
         }
         catch (Exception ex)
         {
-            FLog.warning("Failed to fetch UUID for " + username + ": " + ex.getMessage());
+            FLog.warn("Failed to fetch UUID for {}", username, ex);
         }
 
         return null;
@@ -591,7 +590,7 @@ public class FUtil
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.warning("Failed to parse UUID: " + uuidString);
+            FLog.warn("Failed to parse UUID: {}", uuidString);
         }
 
         return null;

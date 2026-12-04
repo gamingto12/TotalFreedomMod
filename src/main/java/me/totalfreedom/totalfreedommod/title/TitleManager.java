@@ -1,5 +1,9 @@
 package me.totalfreedom.totalfreedommod.title;
 
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.title.ITitle;
+import me.totalfreedom.api.title.ITitleManager;
+
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
@@ -23,11 +27,11 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.display.Displayable;
+import me.totalfreedom.api.display.Displayable;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.sql.PersistenceQueue;
 import me.totalfreedom.totalfreedommod.sql.adapter.TitleRepository;
+import me.totalfreedom.totalfreedommod.tablist.TabList;
 import me.totalfreedom.totalfreedommod.util.*;
 
 import com.google.common.collect.Maps;
@@ -44,7 +48,7 @@ import com.google.gson.reflect.TypeToken;
  * Storage mirrors ranks: SQL is authoritative when available, with {@code titles.json} kept as a
  * readable snapshot and used as the source when there is no database.
  */
-public class TitleManager extends FreedomService
+public class TitleManager extends FreedomService implements ITitleManager
 {
 
     public static final String TITLES_FILENAME = "titles.json";
@@ -64,20 +68,20 @@ public class TitleManager extends FreedomService
 
     private boolean usingSql = false;
 
-    public TitleManager(TotalFreedomMod plugin)
+    public TitleManager(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         loadTitles();
-        plugin.dm.whenReady(this::loadTitles);
+        plugin.database().whenReady(this::loadTitles);
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         saveTitles();
         writes.await(SHUTDOWN_FLUSH_TIMEOUT_MS);
@@ -91,7 +95,7 @@ public class TitleManager extends FreedomService
     {
         titlesFile = new File(plugin.getDataFolder(), TITLES_FILENAME);
 
-        if (plugin.dm != null && plugin.dm.isInitialized())
+        if (plugin.database() != null && plugin.database().isInitialized())
         {
             loadFromSqlAsync();
             return;
@@ -139,7 +143,7 @@ public class TitleManager extends FreedomService
         if (player == null)
             return List.of();
 
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
 
         return data == null ? List.of() : resolve(data.getTitles());
     }
@@ -168,7 +172,7 @@ public class TitleManager extends FreedomService
      */
     public Title getDisplayTitle(Player player)
     {
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
         final String picked = data == null ? null : data.getDisplayedTitle();
 
         if (PlayerData.DISPLAY_RANK.equals(picked))
@@ -191,12 +195,12 @@ public class TitleManager extends FreedomService
      */
     public void setDisplayedTitle(Player player, String choice)
     {
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
         if (data == null)
             return;
 
         data.setDisplayedTitle(choice);
-        plugin.pl.saveData(data);
+        plugin.players().saveData(data);
         refreshDisplay(player);
     }
 
@@ -231,11 +235,11 @@ public class TitleManager extends FreedomService
         if (title == null)
             return false;
 
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
         if (data == null || !data.addTitle(title.getId()))
             return false;
 
-        plugin.pl.saveData(data);
+        plugin.players().saveData(data);
         refreshDisplay(player);
 
         return true;
@@ -246,11 +250,11 @@ public class TitleManager extends FreedomService
      */
     public boolean revokeTitle(Player player, String titleId)
     {
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
         if (data == null || titleId == null || !data.removeTitle(titleId.toLowerCase()))
             return false;
 
-        plugin.pl.saveData(data);
+        plugin.players().saveData(data);
         refreshDisplay(player);
 
         return true;
@@ -262,8 +266,8 @@ public class TitleManager extends FreedomService
      */
     private void refreshAllTeams()
     {
-        if (plugin.rm != null)
-            plugin.rm.updateAllPlayerTeams();
+        if (plugin.ranks() != null)
+            plugin.ranks().updateAllPlayerTeams();
     }
 
     /**
@@ -274,26 +278,31 @@ public class TitleManager extends FreedomService
      */
     private void refreshDisplay(Player player)
     {
-        if (plugin.rm == null)
+        if (plugin.ranks() == null)
             return;
 
-        plugin.rm.updatePlayerTeam(player);
+        plugin.ranks().updatePlayerTeam(player);
+        player.updateCommands();
 
-        if (plugin.wm != null)
+        // A title can gate access to a managed world, and that check is cached per player for 30s.
+        // Drop the cache now so a grant or revoke takes effect immediately rather than on the next sweep.
+        if (plugin.worlds() != null)
         {
-            plugin.wm.invalidateAccessCaches();
+            plugin.worlds().invalidateAccessCaches();
         }
 
-        final PlayerData data = plugin.pl.getData(player);
-        final Displayable display = plugin.rm.getDisplay(player);
-        if (data != null && data.getSavedTag() == null && display != null)
+        final PlayerData data = plugin.players().getData(player);
+        if (data == null || data.getSavedTag() != null)
+            return;
+
+        final Displayable display = plugin.ranks().getDisplay(player);
+        if (display != null)
         {
-            plugin.pl.getPlayer(player)
+            plugin.players().getData(player)
                      .setTag(AdventureUtil.componentToLegacySection(display.getColoredTag()));
         }
 
-        if (plugin.tl != null)
-            plugin.tl.refresh(player);
+        plugin.services().get(TabList.class).ifPresent(tabList -> tabList.refresh(player));
     }
 
     // ========================================================================
@@ -318,14 +327,13 @@ public class TitleManager extends FreedomService
 
         // saveTitles() only writes the titles that survive, so without an explicit delete the row
         // stays behind in SQL and the title returns on the next load.
-        if (usingSql && plugin.dm != null && plugin.dm.isInitialized())
+        if (usingSql && plugin.database() != null && plugin.database().isInitialized())
         {
-            writes.enqueue(plugin.dm.getTitleRepository()
+            writes.enqueue(plugin.database().getTitleRepository()
                     .deleteAsync(removed.getId())
                     .onErrorResume(ex ->
                     {
-                        FLog.severe(String.format("Could not delete title %s from SQL: %s",
-                                removed.getId(), ex.getMessage()));
+                        FLog.error("Could not delete title {} from SQL", removed.getId(), ex);
                         return Mono.empty();
                     })
                     .then());
@@ -343,8 +351,8 @@ public class TitleManager extends FreedomService
 
     private void loadFromSqlAsync()
     {
-        final TitleRepository repo = plugin.dm.getTitleRepository();
-        plugin.dm.readAsync("TitleManager/loadFromSql", repo.loadAllAsync(),
+        final TitleRepository repo = plugin.database().getTitleRepository();
+        plugin.database().readAsync("TitleManager/loadFromSql", repo.loadAllAsync(),
                 loaded -> applyLoadedTitles(repo, loaded),
                 () ->
                 {
@@ -369,7 +377,9 @@ public class TitleManager extends FreedomService
 
         titles.clear();
         titles.putAll(loaded);
-        FLog.info(String.format("Loaded %d titles from SQL database.", titles.size()));
+        FLog.info("Loaded {} titles from SQL database.", titles.size());
+        refreshAllTeams();
+        FLog.info("Loaded {} titles.", titles.size());
         refreshAllTeams();
 
         reconcileFromJsonIfNewer(repo);
@@ -396,7 +406,7 @@ public class TitleManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.warning(String.format("Failed to read %s: %s", TITLES_FILENAME, ex.getMessage()));
+            FLog.warn("Failed to read {}", TITLES_FILENAME, ex);
             return;
         }
 
@@ -417,17 +427,16 @@ public class TitleManager extends FreedomService
                 .filter(Boolean::booleanValue)
                 .flatMap(ignored ->
                 {
-                    FLog.info(String.format("%s is newer than the database; rebuilding it from the file's %d title(s).",
-                            TITLES_FILENAME, jsonTitles.size()));
+                    FLog.info("{} is newer than the database; rebuilding it from the file's {} title(s).",
+                            TITLES_FILENAME, jsonTitles.size());
                     return repo.deleteAll()
                                .thenMany(Flux.fromIterable(jsonTitles.values())
                                              .concatMap(repo::save))
-                               .then(plugin.dm.syncMono("TitleManager/applyReconciled", () -> applyReconciledTitles(jsonTitles)));
+                               .then(plugin.database().syncMono("TitleManager/applyReconciled", () -> applyReconciledTitles(jsonTitles)));
                 })
                 .onErrorResume(ex ->
                 {
-                    FLog.warning(String.format("Failed to reconcile %s into the database: %s",
-                            TITLES_FILENAME, ex.getMessage()));
+                    FLog.warn("Failed to reconcile {} into the database", TITLES_FILENAME, ex);
                     return Mono.empty();
                 })
                 .then());
@@ -464,18 +473,17 @@ public class TitleManager extends FreedomService
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(String.format("No bundled %s to install: %s", TITLES_FILENAME, ex.getMessage()));
+            FLog.error("No bundled {} to install", TITLES_FILENAME, ex);
             return;
         }
 
         if (!titlesFile.exists())
         {
-            FLog.severe(String.format("Could not install a default %s; no titles will be available.",
-                    TITLES_FILENAME));
+            FLog.error("Could not install a default {}; no titles will be available.", TITLES_FILENAME);
             return;
         }
 
-        FLog.info(String.format("Installed the default %s.", TITLES_FILENAME));
+        FLog.info("Installed the default {}.", TITLES_FILENAME);
         loadFromJson();
     }
 
@@ -489,10 +497,10 @@ public class TitleManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe(String.format("Could not read %s: %s", TITLES_FILENAME, ex.getMessage()));
+            FLog.error("Could not read {}: {}", TITLES_FILENAME, ex);
         }
 
-        FLog.info(String.format("Loaded %d titles.", titles.size()));
+        FLog.info("Loaded {} titles.", titles.size());
         refreshAllTeams();
     }
 
@@ -534,21 +542,20 @@ public class TitleManager extends FreedomService
      */
     public void saveTitles()
     {
-        if (!usingSql || plugin.dm == null || !plugin.dm.isInitialized())
+        if (!usingSql || plugin.database() == null || !plugin.database().isInitialized())
         {
             writes.enqueue(writeJsonAsync());
             return;
         }
 
-        final TitleRepository repo = plugin.dm.getTitleRepository();
+        final TitleRepository repo = plugin.database().getTitleRepository();
         final List<Title> snapshot = new ArrayList<>(titles.values());
 
         writes.enqueue(Flux.fromIterable(snapshot)
                 .concatMap(title -> repo.save(title)
                         .onErrorResume(ex ->
                         {
-                            FLog.severe(String.format("Could not save title %s to SQL: %s",
-                                    title.getId(), ex.getMessage()));
+                            FLog.error("Could not save title {} to SQL", title.getId(), ex);
                             return Mono.empty();
                         }))
                 .then(writeJsonAsync()));
@@ -580,7 +587,7 @@ public class TitleManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe(String.format("Could not save %s: %s", TITLES_FILENAME, ex.getMessage()));
+            FLog.error("Could not save {}", TITLES_FILENAME, ex);
         }
     }
 
@@ -605,7 +612,7 @@ public class TitleManager extends FreedomService
     /**
      * The title filling a given id, wrapped for callers that would rather not null-check.
      */
-    public Optional<Title> find(String id)
+    public Optional<ITitle> find(String id)
     {
         return Optional.ofNullable(getTitle(id));
     }

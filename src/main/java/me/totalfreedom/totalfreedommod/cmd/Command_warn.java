@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
 import java.util.List;
 
 import org.bukkit.command.CommandSender;
@@ -7,11 +9,12 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Completer;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Greedy;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Completer;
+import me.totalfreedom.api.cmd.annotation.Greedy;
+import me.totalfreedom.api.cmd.annotation.Permission;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
 @Command(name = "warn", description = "Warns a player.", usage = "/<command> <player> <reason>")
@@ -39,13 +42,13 @@ public class Command_warn extends FCommand
         adminAction(sender, "<red>Warning <player>", Placeholder.unparsed("player", player.getName()));
         MessageUtils.broadcast("<red>  Reason: <yellow><reason>", MessageUtils.parsed("reason", reason));
 
-        fplayer(player).incrementWarnings();
-        plugin().dm.recordPunishment(player, sender, "WARN", reason, null, "manual-warn");
+        getData(player).incrementWarnings();
+        plugin().database().recordPunishment(player, sender, "WARN", reason, null, "manual-warn");
 
         msg(player, "<red>[WARNING] You have received a warning: <yellow><reason>", MessageUtils.parsed("reason", reason));
 
         msg(sender, "<green><player> has been successfully warned.", Placeholder.unparsed("player", player.getName()));
 
-        plugin().db.sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_WARN_MESSAGE);
+        plugin().services().require(DiscordBridge.class).sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_WARN_MESSAGE);
     }
 }

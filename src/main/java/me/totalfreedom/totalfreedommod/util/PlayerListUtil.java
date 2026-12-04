@@ -7,11 +7,11 @@ import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.PluginProvider;
 import me.totalfreedom.totalfreedommod.rank.CustomRank;
-import me.totalfreedom.totalfreedommod.rank.RankRole;
+import me.totalfreedom.api.rank.RankRole;
+import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.title.Title;
 
 /**
@@ -38,13 +38,20 @@ public final class PlayerListUtil
 
     public static String buildRankList()
     {
-        final TotalFreedomMod              plugin  = PluginProvider.get();
-        final Collection<? extends Player> players = Bukkit.getOnlinePlayers();
+        final FreedomAPI plugin = PluginProvider.get();
+        // If this somehow fails, just send back a list with no additional rank context
+        if (plugin == null)
+            return buildPlainList();
+
+        final var players = Bukkit.getOnlinePlayers();
+        if (players == null)
+            return CANNOT_RETRIEVE_PLAYERS_MESSAGE;
 
         // Build a map from ranks to players that have that rank, with OP as a default
         final Map<CustomRank, List<Player>> playerRanks = new HashMap<>();
-        final var defaultRank = plugin.rm.getRegistry().byRole(RankRole.DEFAULT_OP).orElse(null);
-
+        final var defaultRank = plugin.ranks().getRegistry().byRole(RankRole.DEFAULT_OP).orElse(null);
+        // Without an op rank in the registry there is no bucket to default anyone into, so fall
+        // back to the plain listing rather than dropping unranked players from the output.
         if (defaultRank == null)
             return buildPlainList();
 
@@ -53,17 +60,17 @@ public final class PlayerListUtil
         playerRanks.put(defaultRank, new ArrayList<>());
         for (final var player : players)
         {
-            if (plugin.rm.getDisplay(player) instanceof Title title)
+            if (plugin.ranks().getDisplay(player) instanceof Title title)
             {
                 playerTitles.computeIfAbsent(title, ignored -> new ArrayList<>()).add(player);
                 continue;
             }
 
-            final var admin = plugin.al.getAdmin(player);
+            final var admin = plugin.players().getVerifiedStaff(player);
             // If they're an admin, we can pull their rank
-            if (admin != null)
+            if (admin.isPresent())
             {
-                final var rank = plugin.rm.getCustomRank(admin.getRankId());
+                final var rank = admin.get().getRankId().map(plugin.ranks()::getCustomRank).orElse(null);
                 if (rank == null)
                 {
                     // Give them OP if somehow they don't have a rank
@@ -85,7 +92,7 @@ public final class PlayerListUtil
 
         final int max = Bukkit.getMaxPlayers();
 
-        final Comparator<Player> byDisplayOrder = plugin.rm.byDisplayOrder();
+        final Comparator<Player> byDisplayOrder = plugin.ranks().byDisplayOrder();
 
         final List<String> titleListings = playerTitles.keySet()
             .stream()
@@ -93,7 +100,7 @@ public final class PlayerListUtil
             .map(title -> formatListing(title.getName(), playerTitles.get(title), byDisplayOrder))
             .toList();
 
-        final List<String> rankListings = plugin.rm.getCustomRanks()
+        final List<String> rankListings = plugin.ranks().getCustomRanks()
             .values()
             .stream()
             .sorted((r1, r2) -> Integer.compare(r2.getLevel(), r1.getLevel())) // Sort in reverse level order, highest ranks listed first
@@ -115,7 +122,7 @@ public final class PlayerListUtil
      */
     public static String buildFilteredList(final String groupName, final Predicate<Player> membership)
     {
-        final TotalFreedomMod plugin = PluginProvider.get();
+        final FreedomAPI plugin = PluginProvider.get();
 
         final List<Player> members = Bukkit.getOnlinePlayers()
                                            .stream()
@@ -126,7 +133,7 @@ public final class PlayerListUtil
         return String.format("There are %s/%s players online.\n\n%s",
             Bukkit.getOnlinePlayers().size(),
             Bukkit.getMaxPlayers(),
-            formatListing(groupName, members, plugin.rm.byDisplayOrder()));
+            formatListing(groupName, members, plugin.ranks().byDisplayOrder()));
     }
 
     public static boolean isFamous(final Player player)

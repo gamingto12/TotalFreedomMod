@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.blocking.command.CommandBlocker;
+
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -8,7 +10,8 @@ import org.bukkit.command.CommandSender;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.ssh.AttributedConsoleSender;
 
 @Permission(permission = "tfm.admin.wildcard")
@@ -38,7 +41,7 @@ public class Command_wildcard extends FCommand
         final String[] splitCommand = command.split(" ");
 
         if (Arrays.stream(splitCommand).anyMatch(this::isBlacklistedCommand)
-                || plugin().cb.isCommandBlocked(command, sender))
+                || plugin().services().require(CommandBlocker.class).isCommandBlocked(command, sender))
         {
             msg(sender, "<red>Did you really think that was going to work?");
             return;

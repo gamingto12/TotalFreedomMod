@@ -1,122 +1,90 @@
 package me.totalfreedom.totalfreedommod.util;
 
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import me.totalfreedom.api.PluginProvider;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
+import org.bukkit.Bukkit;
+import org.slf4j.Logger;
 
 public class FLog
 {
-
-    private static final Logger FALLBACK_LOGGER = Logger.getLogger("Minecraft-Server");
-    private static Logger serverLogger = null;
-    private static Logger pluginLogger = null;
+    private static Logger plainLogger = null;
+    private static ComponentLogger componentLogger = null;
 
     private FLog()
     {
     }
 
-    // Level.FINE (debug):
     public static void debug(String message)
     {
-        log(Level.FINE, message, false);
+        plainLogger.debug(message);
     }
 
-    // Level.INFO:
+    public static void debug(String format, Object... args)
+    {
+        plainLogger.debug(format, args);
+    }
+
     public static void info(String message)
     {
-        info(message, false);
+        plainLogger.info(message);
     }
 
-    public static void info(String message, Boolean raw)
+    public static void info(String format, Object... args)
     {
-        log(Level.INFO, message, raw);
+        plainLogger.info(format, args);
     }
 
-    public static void info(Throwable ex)
+    public static void info(Component component)
     {
-        log(Level.INFO, ex);
+        componentLogger.info(component);
     }
 
-    // Level.WARNING:
-    public static void warning(String message)
+    public static void warn(String message)
     {
-        warning(message, false);
+        plainLogger.warn(message);
     }
 
-    public static void warning(String message, Boolean raw)
+    public static void warn(String format, Object... args)
     {
-        log(Level.WARNING, message, raw);
+        plainLogger.warn(format, args);
     }
 
-    public static void warning(Throwable ex)
+    public static void warn(Component component)
     {
-        log(Level.WARNING, ex);
+        componentLogger.warn(component);
     }
 
-    // Level.SEVERE:
-    public static void severe(String message)
+    public static void error(String message)
     {
-        severe(message, false);
+        plainLogger.error(message);
     }
 
-    public static void severe(String message, Boolean raw)
+    public static void error(String format, Object... args)
     {
-        log(Level.SEVERE, message, raw);
+        plainLogger.error(format, args);
     }
 
-    public static void severe(Throwable ex)
+    public static void error(Component component)
     {
-        log(Level.SEVERE, ex);
+        componentLogger.error(component);
+    }
+    
+    public static void fatal(String message)
+    {
+        plainLogger.error(message);
+        Bukkit.getPluginManager().disablePlugin(PluginProvider.get());
+    }
+    
+    public static void fatal(String format, Object... args)
+    {
+        plainLogger.error(format, args);
+        Bukkit.getPluginManager().disablePlugin(PluginProvider.get());
     }
 
-    // Utility
-    private static void log(Level level, String message, boolean raw)
+    public static void setLoggers(final Logger plainLogger, final ComponentLogger componentLogger)
     {
-        if (message != null && !raw)
-        {
-            // Convert & codes to § codes for console (console expects § codes)
-            // Only convert if message contains & codes but not § codes (to avoid double conversion)
-            if (message.contains("&") && !message.contains("§"))
-            {
-                message = message.replace('&', '§');
-            }
-        }
-        getLogger(raw).log(level, message);
-    }
-
-    private static void log(Level level, Throwable throwable)
-    {
-        getLogger(false).log(level, null, throwable);
-    }
-
-    public static void setServerLogger(Logger logger)
-    {
-        serverLogger = logger;
-    }
-
-    public static void setPluginLogger(Logger logger)
-    {
-        pluginLogger = logger;
-    }
-
-    private static Logger getLogger(boolean raw)
-    {
-        if (raw || pluginLogger == null)
-        {
-            return (serverLogger != null ? serverLogger : FALLBACK_LOGGER);
-        }
-        else
-        {
-            return pluginLogger;
-        }
-    }
-
-    public static Logger getPluginLogger()
-    {
-        return (pluginLogger != null ? pluginLogger : FALLBACK_LOGGER);
-    }
-
-    public static Logger getServerLogger()
-    {
-        return (serverLogger != null ? serverLogger : FALLBACK_LOGGER);
+        FLog.plainLogger = plainLogger;
+        FLog.componentLogger = componentLogger;
     }
 }

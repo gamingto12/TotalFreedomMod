@@ -3,8 +3,7 @@ package me.totalfreedom.totalfreedommod.blocking.command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
-import me.totalfreedom.totalfreedommod.admin.Admin;
+import me.totalfreedom.api.PluginProvider;
 
 public enum CommandBlockerRank
 {
@@ -40,10 +39,9 @@ public enum CommandBlockerRank
             return TELNET;
         }
 
-        Admin admin = PluginProvider.get().al.getAdmin(sender);
-        if (admin != null)
+        if (PluginProvider.get().ranks().isAdmin(sender))
         {
-            if (PluginProvider.get().al.isSeniorAdmin(sender))
+            if (PluginProvider.get().ranks().isSeniorAdmin(sender))
             {
                 return SENIOR;
             }

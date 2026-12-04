@@ -7,11 +7,14 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.api.world.WorldTime;
+import me.totalfreedom.api.world.WorldWeather;
+import me.totalfreedom.totalfreedommod.SavedFlags;
 import me.totalfreedom.totalfreedommod.cmd.internal.FuzzyMatch;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
 import me.totalfreedom.totalfreedommod.world.CustomWorld;
-import me.totalfreedom.totalfreedommod.world.WorldTime;
-import me.totalfreedom.totalfreedommod.world.WorldWeather;
 
 @Command(name = "manageworld",
          description = "Manage a TFM-generated world's guest list, weather, time, or wipe flag.",
@@ -22,18 +25,18 @@ public class Command_manageworld extends FCommand
 {
     private List<String> worldCandidates(String partial)
     {
-        return FuzzyMatch.filter(plugin().gs.available().stream().sorted().toList(), partial);
+        return FuzzyMatch.filter(plugin().generation().available().stream().sorted().toList(), partial);
     }
 
     /** Null (with a message already sent) if {@code world} has no loaded profile. */
     private CustomWorld requireWorld(CommandSender sender, String world)
     {
-        if (!plugin().gs.available().contains(world))
+        if (!plugin().generation().available().contains(world))
         {
             msg(sender, "<red>No such managed world: <world>.", Placeholder.unparsed("world", world));
             return null;
         }
-        return plugin().wm.get(world);
+        return plugin().worlds().get(world);
     }
 
     @Completer(value = "guest add", position = 0)
@@ -200,13 +203,13 @@ public class Command_manageworld extends FCommand
     @Permission(source = SourceType.ONLY_CONSOLE, permission = "tfm.admin.senior.wipeworld")
     public void wipe(CommandSender sender, String world)
     {
-        if (!plugin().gs.available().contains(world))
+        if (!plugin().generation().available().contains(world))
         {
             msg(sender, "<red>No such managed world: <world>.", Placeholder.unparsed("world", world));
             return;
         }
 
-        plugin().sf.setSavedFlag("do_wipe_" + world, true);
+        plugin().services().require(SavedFlags.class).setSavedFlag("do_wipe_" + world, true);
 
         MessageUtils.broadcast("<gray>Server is going offline for a wipe of <world>.", Placeholder.unparsed("world", world));
 

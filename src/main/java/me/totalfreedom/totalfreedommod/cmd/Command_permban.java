@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.banning.PermbanList;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,7 +16,10 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.banning.PermBan;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.dispatch.RemoteDispatchContext;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
@@ -32,13 +37,13 @@ public class Command_permban extends FCommand
         requireLocalConsole(sender);
 
         msg(sender, "<red>Reloading permban list...");
-        plugin().pm.reload();
+        plugin().services().require(PermbanList.class).reload();
         msg(sender, "<green>Reloaded permban list.");
         msg(
             sender,
             "<gray><count> IPs and <names> usernames loaded.",
-            Formatter.number("count", plugin().pm.getPermbannedIps().size()),
-            Formatter.number("names", plugin().pm.getPermbannedNames().size())
+            Formatter.number("count", plugin().services().require(PermbanList.class).getPermbannedIps().size()),
+            Formatter.number("names", plugin().services().require(PermbanList.class).getPermbannedNames().size())
         );
     }
 
@@ -103,7 +108,7 @@ public class Command_permban extends FCommand
 
         UUID uuid = online != null ? online.getUniqueId() : FUtil.usernameToUuid(canonicalName);
 
-        PermBan permban = plugin().pm.getPermban(canonicalName);
+        PermBan permban = plugin().services().require(PermbanList.class).getPermban(canonicalName);
 
         final boolean existed = permban != null;
 
@@ -116,7 +121,7 @@ public class Command_permban extends FCommand
         permban.addIps(new ArrayList<>(ips));
         final int addedIps = permban.getIps().size() - before;
 
-        plugin().pm.addPermban(permban);
+        plugin().services().require(PermbanList.class).addPermban(permban);
         if (!existed)
         {
             final String actorUuid = sender instanceof Player playerSender
@@ -126,7 +131,7 @@ public class Command_permban extends FCommand
                     .filter(ip -> !ip.contains("*"))
                     .distinct()
                     .toList();
-            plugin().dm.recordPunishmentAsync(new PunishmentHistoryEntry(
+            plugin().database().recordPunishmentAsync(new PunishmentHistoryEntry(
                     0L,
                     uuid == null ? null : uuid.toString(),
                     canonicalName,
@@ -137,7 +142,9 @@ public class Command_permban extends FCommand
                     System.currentTimeMillis(),
                     null,
                     "manual-permban",
-                    historyIps));
+                    historyIps,
+                    null,
+                    null));
         }
 
         adminAction(
@@ -192,7 +199,7 @@ public class Command_permban extends FCommand
 
         if (isValidIpOrRange(target))
         {
-            final List<String> removed = plugin().pm.removePermbansByIp(target);
+            final List<String> removed = plugin().services().require(PermbanList.class).removePermbansByIp(target);
 
             if (removed.isEmpty())
                 msg(sender, "<red>No permbans matched the IP <target>.", Placeholder.unparsed("target", target));
@@ -215,7 +222,7 @@ public class Command_permban extends FCommand
             return;
         }
 
-        if (plugin().pm.removePermban(target))
+        if (plugin().services().require(PermbanList.class).removePermban(target))
         {
             adminAction(sender, "<red>Removing the permban for <target>", Placeholder.unparsed("target", target));
             msg(sender, "<gray>Removed the permban for <target>.", Placeholder.unparsed("target", target));

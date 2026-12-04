@@ -1,11 +1,15 @@
 package me.totalfreedom.totalfreedommod.banning;
 
+import me.totalfreedom.totalfreedommod.bridge.WorldEditBridge;
+
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.banning.IBanManager;
+
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.reflect.Type;
-import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -20,12 +24,11 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.sql.PersistenceQueue;
-import me.totalfreedom.totalfreedommod.sql.PunishmentHistoryEntry;
 import me.totalfreedom.totalfreedommod.sql.adapter.BanRepository;
+import me.totalfreedom.totalfreedommod.sql.PunishmentHistoryEntry;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 import me.totalfreedom.totalfreedommod.util.JsonUtil;
@@ -35,7 +38,7 @@ import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.google.gson.reflect.TypeToken;
 
-public class BanManager extends FreedomService
+public class BanManager extends FreedomService implements IBanManager
 {
     private static final Type BAN_LIST_TYPE = new TypeToken<List<Ban>>() {}.getType();
     private static final long SHUTDOWN_FLUSH_TIMEOUT_MS = 10L * 1000L;
@@ -50,7 +53,7 @@ public class BanManager extends FreedomService
 
     private boolean usingSql = false;
 
-    public BanManager(TotalFreedomMod plugin)
+    public BanManager(FreedomAPI plugin)
     {
         super(plugin);
         this.configFile = new File(plugin.getDataFolder(), "bans.json");
@@ -58,14 +61,14 @@ public class BanManager extends FreedomService
 
     @Override
     @SuppressWarnings("unchecked")
-    protected void onStart()
+    public void onStart()
     {
         load();
-        plugin.dm.whenReady(this::load);
+        plugin.database().whenReady(this::load);
 
         unbannableUsernames.clear();
         unbannableUsernames.addAll((Collection<? extends String>) ConfigEntry.FAMOUS_PLAYERS.getList());
-        FLog.info(String.format("Loaded %d unbannable usernames.", unbannableUsernames.size()));
+        FLog.info("Loaded {} unbannable usernames.", unbannableUsernames.size());
     }
 
     /**
@@ -74,7 +77,7 @@ public class BanManager extends FreedomService
      */
     public void load()
     {
-        if (plugin.dm != null && plugin.dm.isInitialized())
+        if (plugin.database() != null && plugin.database().isInitialized())
         {
             loadFromSqlAsync();
             return;
@@ -85,8 +88,8 @@ public class BanManager extends FreedomService
 
     private void loadFromSqlAsync()
     {
-        final BanRepository repo = plugin.dm.getBanRepository();
-        plugin.dm.readAsync("BanManager/loadFromSql", repo.findAll(),
+        final BanRepository repo = plugin.database().getBanRepository();
+        plugin.database().readAsync("BanManager/loadFromSql", repo.findAll(),
                 loaded -> applyLoadedBans(repo, loaded),
                 this::loadFromJson);
     }
@@ -99,8 +102,8 @@ public class BanManager extends FreedomService
             bans.addAll(loaded);
             usingSql = true;
             updateViews();
-            FLog.info(String.format("Loaded %d IP bans and %d username bans from SQL database.",
-                    ipBans.size(), nameBans.size()));
+            FLog.info("Loaded {} IP bans and {} username bans from SQL database.",
+                    ipBans.size(), nameBans.size());
         }
 
         reconcileFromJsonIfNewer(repo);
@@ -133,7 +136,7 @@ public class BanManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.warning(String.format("Failed to read bans.json: %s", ex.getMessage()));
+            FLog.warn("Failed to read bans.json", ex);
             return;
         }
 
@@ -154,13 +157,13 @@ public class BanManager extends FreedomService
                 .filter(Boolean::booleanValue)
                 .flatMap(ignored ->
                 {
-                    FLog.info(String.format("bans.json is newer than the database; merging the file's %d ban(s) into it.",
-                                            jsonBans.size()));
-                    return upsertToSql(repo, jsonBans).then(plugin.dm.syncMono("BanManager/applyReconciled", () -> mergeReconciledBans(jsonBans)));
+                    FLog.info("bans.json is newer than the database; merging the file's {} ban(s) into it.",
+                            jsonBans.size());
+                    return upsertToSql(repo, jsonBans).then(plugin.database().syncMono("BanManager/applyReconciled", () -> mergeReconciledBans(jsonBans)));
                 })
                 .onErrorResume(ex ->
                 {
-                    FLog.warning(String.format("Failed to reconcile bans.json into the database: %s", ex.getMessage()));
+                    FLog.warn("Failed to reconcile bans.json into the database", ex);
                     return Mono.empty();
                 })
                 .then());
@@ -259,7 +262,7 @@ public class BanManager extends FreedomService
             }
             catch (IOException ex)
             {
-                FLog.severe("Could not create bans.json");
+                FLog.error("Could not create bans.json");
             }
         }
 
@@ -272,7 +275,7 @@ public class BanManager extends FreedomService
                 {
                     if (!ban.isValid())
                     {
-                        FLog.warning("Not adding username ban: " + ban.getUsername() + ". Missing information.");
+                        FLog.warn("Not adding username ban: {}. Missing information.", ban.getUsername());
                         continue;
                     }
                     bans.add(ban);
@@ -280,21 +283,21 @@ public class BanManager extends FreedomService
             }
             catch (IOException ex)
             {
-                FLog.severe("Could not read bans.json: " + ex.getMessage());
+                FLog.error("Could not read bans.json", ex);
             }
 
             usingSql = false;
             updateViews();
-            FLog.info("Loaded " + ipBans.size() + " IP bans and " + nameBans.size() + " username bans from JSON.");
+            FLog.info("Loaded {} IP bans and {} username bans from JSON.", ipBans.size(), nameBans.size());
         }
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         awaitPendingWrites(SHUTDOWN_FLUSH_TIMEOUT_MS);
         saveAll();
-        FLog.info("Saved " + bans.size() + " player bans");
+        FLog.info("Saved {} player bans", bans.size());
     }
 
     public void awaitPendingWrites(long timeoutMs)
@@ -370,19 +373,19 @@ public class BanManager extends FreedomService
             return;
         }
 
-        if (plugin.dm == null || !plugin.dm.isInitialized())
+        if (plugin.database() == null || !plugin.database().isInitialized())
         {
-            FLog.warning("SQL not available, falling back to JSON save");
+            FLog.warn("SQL not available, falling back to JSON save");
             enqueue(writeJsonAsync(snapshot));
             return;
         }
 
-        final BanRepository repo = plugin.dm.getBanRepository();
+        final BanRepository repo = plugin.database().getBanRepository();
 
         enqueue(syncToSql(repo, snapshot)
                 .onErrorResume(ex ->
                 {
-                    FLog.warning("Failed to write bans to SQL: " + ex.getMessage());
+                    FLog.warn("Failed to write bans to SQL", ex);
                     return Mono.empty();
                 })
                 .then(writeJsonAsync(snapshot)));
@@ -394,19 +397,19 @@ public class BanManager extends FreedomService
      */
     private void saveBanToSqlAsync(Ban ban)
     {
-        if (plugin.dm == null || !plugin.dm.isInitialized())
+        if (plugin.database() == null || !plugin.database().isInitialized())
         {
-            FLog.warning("SQL not available; ban change was not saved");
+            FLog.warn("SQL not available; ban change was not saved");
             return;
         }
 
-        final BanRepository repo = plugin.dm.getBanRepository();
+        final BanRepository repo = plugin.database().getBanRepository();
         final List<Ban> snapshot = currentBansSnapshot();
 
         enqueue(repo.save(ban)
                 .onErrorResume(ex ->
                 {
-                    FLog.warning("Failed to save ban to SQL: " + ex.getMessage());
+                    FLog.warn("Failed to save ban to SQL", ex);
                     return Mono.<Integer>empty();
                 })
                 .then(writeJsonAsync(snapshot)));
@@ -418,13 +421,13 @@ public class BanManager extends FreedomService
      */
     private void removeBanFromSqlAsync(Ban ban)
     {
-        if (plugin.dm == null || !plugin.dm.isInitialized())
+        if (plugin.database() == null || !plugin.database().isInitialized())
         {
-            FLog.warning("SQL not available; ban removal was not saved");
+            FLog.warn("SQL not available; ban removal was not saved");
             return;
         }
 
-        final BanRepository repo = plugin.dm.getBanRepository();
+        final BanRepository repo = plugin.database().getBanRepository();
         final List<Ban> snapshot = currentBansSnapshot();
 
         final Mono<Boolean> delete;
@@ -449,7 +452,7 @@ public class BanManager extends FreedomService
         enqueue(delete
                 .onErrorResume(ex ->
                 {
-                    FLog.warning("Failed to remove ban from SQL: " + ex.getMessage());
+                    FLog.warn("Failed to remove ban from SQL", ex);
                     return Mono.<Boolean>empty();
                 })
                 .then(writeJsonAsync(snapshot)));
@@ -457,23 +460,23 @@ public class BanManager extends FreedomService
 
     private void writeAllToSql(List<Ban> snapshot)
     {
-        if (plugin.dm == null || !plugin.dm.isInitialized())
+        if (plugin.database() == null || !plugin.database().isInitialized())
         {
-            FLog.warning("SQL not available, falling back to JSON save");
+            FLog.warn("SQL not available, falling back to JSON save");
             writeAllToJson(snapshot);
             return;
         }
 
         try
         {
-            BanRepository repo = plugin.dm.getBanRepository();
+            BanRepository repo = plugin.database().getBanRepository();
             syncToSql(repo, snapshot).block();
-            FLog.debug("Saved " + snapshot.size() + " bans to SQL database");
+            FLog.debug("Saved {} bans to SQL database", snapshot.size());
             writeAllToJson(snapshot);
         }
         catch (Exception ex)
         {
-            FLog.warning("Failed to save bans to SQL: " + ex.getMessage());
+            FLog.warn("Failed to save bans to SQL", ex);
         }
     }
 
@@ -488,7 +491,7 @@ public class BanManager extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe("Could not save bans.json");
+            FLog.error("Could not save bans.json");
         }
     }
 
@@ -655,12 +658,6 @@ public class BanManager extends FreedomService
 
     private void recordPunishmentHistory(Ban ban)
     {
-        if (plugin.dm == null || !plugin.dm.isInitialized())
-        {
-            FLog.warning("Punishment history was not recorded because the SQL database is unavailable.");
-            return;
-        }
-
         final Player target = ban.getUuid() != null
                 ? server.getPlayer(ban.getUuid())
                 : ban.hasUsername() ? server.getPlayerExact(ban.getUsername()) : null;
@@ -681,18 +678,20 @@ public class BanManager extends FreedomService
                 ban.getUsername(),
                 actorUuid,
                 ban.getBy(),
-                ban.hasExpiry() ? "TEMPBAN" : "BAN",
+                ban.hasExpiry() && !ban.isGtfo() ? "TEMPBAN" : "BAN",
                 ban.getReason(),
                 System.currentTimeMillis(),
                 ban.hasExpiry() ? ban.getExpiryDate().getTime() : null,
-                "ban-manager",
-                ips);
-        plugin.dm.recordPunishmentAsync(historyEntry);
+                ban.getSource(),
+                ips,
+                null,
+                null);
+        plugin.database().recordPunishmentAsync(historyEntry);
     }
 
     private void cancelWorldEditFor(Ban ban)
     {
-        if (plugin.web == null)
+        if (plugin.bridges().require(WorldEditBridge.class) == null)
         {
             return;
         }
@@ -707,7 +706,7 @@ public class BanManager extends FreedomService
         }
         if (player != null)
         {
-            plugin.web.cancel(player);
+            plugin.bridges().require(WorldEditBridge.class).cancel(player);
         }
     }
 
@@ -778,19 +777,19 @@ public class BanManager extends FreedomService
     public void onPlayerJoin(PlayerJoinEvent event)
     {
         final Player player = event.getPlayer();
-        final PlayerData data = plugin.pl.getData(player);
+        final PlayerData data = plugin.players().getData(player);
 
-        if (!plugin.al.isAdmin(player))
+        if (!plugin.ranks().isAdmin(player))
         {
             return;
         }
 
         // Unban admins
-        for (String storedIp : data.getIps())
+        data.getTrustedIps().forEach(trustedIp ->
         {
-            unbanIp(storedIp);
-            unbanIp(FUtil.getFuzzyIp(storedIp));
-        }
+            unbanIp(trustedIp);
+            unbanIp(FUtil.getFuzzyIp(trustedIp));
+        });
 
         unbanUsername(player.getName());
         player.setOp(true);

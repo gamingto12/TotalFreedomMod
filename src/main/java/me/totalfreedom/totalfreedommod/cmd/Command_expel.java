@@ -12,9 +12,11 @@ import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
 import me.totalfreedom.totalfreedommod.blocking.packet.CrashPacketService;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -46,7 +48,7 @@ public class Command_expel extends FCommand
         radius = Math.clamp(radius, 1.0, 100.0);
         strength = Math.clamp(strength, 1.0, 100.0);
 
-        final CrashPacketService packets = plugin().cps;
+        final CrashPacketService packets = plugin().services().require(CrashPacketService.class);
         final Vector senderPos = sender.getLocation().toVector();
         final double finalStrength = strength;
 

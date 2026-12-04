@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.banning.PermbanList;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -7,9 +9,10 @@ import org.bukkit.command.CommandSender;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
 
 @Command(name = "permbanlist", aliases = "pbanlist", description = "Shows all permanently banned players and IP addresses.", usage = "/<command> [page]")
 @Permission(permission = "tfm.admin.banlist")
@@ -26,7 +29,7 @@ public class Command_permbanlist extends FCommand
     @Callback
     public void showPage(CommandSender sender, int page)
     {
-        final List<String> permbanNames = new ArrayList<>(plugin().pm.getPermbannedNames());
+        final List<String> permbanNames = new ArrayList<>(plugin().services().require(PermbanList.class).getPermbannedNames());
         permbanNames.sort(String.CASE_INSENSITIVE_ORDER);
 
         if (permbanNames.isEmpty())

@@ -1,5 +1,11 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.bridge.WorldEditBridge;
+
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
+import me.totalfreedom.totalfreedommod.bridge.CoreProtectBridge;
+
 import java.util.List;
 
 import org.bukkit.GameMode;
@@ -10,7 +16,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -59,7 +66,7 @@ public class Command_ban extends FCommand
         if (isProtectedAdminByName(sender, name))
             return;
 
-        if (plugin().bm.getByUsername(name) != null)
+        if (plugin().bans().getByUsername(name) != null)
         {
             msg(sender, "<gray><player> is already banned.",
                     Placeholder.unparsed("player", name));
@@ -75,23 +82,25 @@ public class Command_ban extends FCommand
                     Placeholder.unparsed("player", name));
         }
 
-        plugin().bm.addBan(ban);
+        plugin().bans().addBan(ban.issuedAsGtfo());
         if (!silent)
         {
             adminAction(sender, "<red>Banning <player><include_reason:\" - Reason: <yellow><reason>\":\"\">",
                     Placeholder.unparsed("player", name),
                     Formatter.booleanChoice("include_reason", reason != null && !reason.isEmpty()),
                     Placeholder.unparsed("reason", reason != null ? reason : ""));
+            plugin().services()
+					.require(DiscordBridge.class)
+					.sendBanMessage(sender.getName(), name, reason);
 
-            plugin().db.sendBanMessage(sender.getName(), name, reason);
         }
 
         if (!noRollback)
         {
-            plugin().cpb.rollbackAfterDisconnect(name);
+            plugin().bridges().require(CoreProtectBridge.class).rollbackAfterDisconnect(name);
         }
 
-        if (player == null || !plugin().al.isAdmin(player))
+        if (player == null || !plugin().ranks().isAdmin(player))
         {
             data.setStrikes(0);
         }
@@ -100,7 +109,7 @@ public class Command_ban extends FCommand
         {
             try
             {
-                plugin().web.undo(player, 15);
+                plugin().bridges().require(WorldEditBridge.class).undo(player, 15);
             }
             catch (NoClassDefFoundError ignored)
             {

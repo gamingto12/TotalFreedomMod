@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.Iterator;
 import java.util.List;
 
@@ -14,24 +16,24 @@ import org.bukkit.inventory.ItemStack;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
 public class AntiDrop extends FreedomService
 {
 
-    public AntiDrop(TotalFreedomMod plugin)
+    public AntiDrop(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -75,13 +77,13 @@ public class AntiDrop extends FreedomService
         }
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
         {
             return;
         }
 
         final long window = window();
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
+        final PlayerData playerData = plugin.players().getData(player);
 
         final ItemStack stack = event.getItemDrop().getItemStack();
         final int amount = (stack == null) ? 1 : Math.max(stack.getAmount(), 1);
@@ -94,7 +96,7 @@ public class AntiDrop extends FreedomService
         final int eventLimit = dropLimit();
         if (eventLimit >= 0)
         {
-            final int before = fPlayer.incrementDropCount(window);
+            final int before = playerData.incrementDropCount(window);
             final int ejectAt = dropEjectLimit();
             if (ejectAt >= 0 && before >= ejectAt)
             {
@@ -111,7 +113,7 @@ public class AntiDrop extends FreedomService
         final int itemLimit = dropItemLimit();
         if (itemLimit >= 0)
         {
-            final int before = fPlayer.incrementDropItemCount(amount, window);
+            final int before = playerData.incrementDropItemCount(amount, window);
             final int ejectAt = dropItemEjectLimit();
             if (ejectAt >= 0 && before + amount > ejectAt)
             {
@@ -124,10 +126,17 @@ public class AntiDrop extends FreedomService
             }
         }
 
-        if (eject)
+        // Allow ranks to bypass the auto-eject if necessary
+        final boolean effectivelyFinalEject = eject;
+        if (plugin.autoEject().ejectIf(player,
+                "item_drop_spam",
+                "was dropping too many items",
+                "Kicked for dropping too many items at once.",
+                () -> effectivelyFinalEject))
         {
-            ejectForDropFlood(player, fPlayer);
             event.setCancelled(true);
+            playerData.resetDropCount();
+            playerData.resetDropItemCount();
             return;
         }
 
@@ -152,7 +161,7 @@ public class AntiDrop extends FreedomService
         }
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
         {
             return;
         }
@@ -202,13 +211,4 @@ public class AntiDrop extends FreedomService
             }
         }
     }
-
-    private void ejectForDropFlood(Player player, FPlayer fPlayer)
-    {
-        FUtil.bcastMsg(player.getName() + " was automatically kicked for dropping too many items.", NamedTextColor.RED);
-        plugin.ae.autoEject(player, "Kicked for dropping too many items at once.");
-        fPlayer.resetDropCount();
-        fPlayer.resetDropItemCount();
-    }
-
 }

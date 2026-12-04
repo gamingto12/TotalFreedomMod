@@ -1,6 +1,5 @@
 package me.totalfreedom.totalfreedommod.discord;
 
-import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,11 +12,10 @@ import discord4j.core.object.command.ApplicationCommandInteractionOption;
 import discord4j.core.object.command.ApplicationCommandInteractionOptionValue;
 import discord4j.core.spec.InteractionApplicationCommandCallbackSpec;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.admin.Admin;
-import me.totalfreedom.totalfreedommod.sql.adapter.DiscordLinkRepository;
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.PlayerListUtil;
 
@@ -32,10 +30,10 @@ import me.totalfreedom.totalfreedommod.util.PlayerListUtil;
 public class DiscordCommands
 {
 
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
     private final DiscordBridge bridge;
 
-    public DiscordCommands(TotalFreedomMod plugin, DiscordBridge bridge)
+    public DiscordCommands(FreedomAPI plugin, DiscordBridge bridge)
     {
         this.plugin = plugin;
         this.bridge = bridge;
@@ -51,11 +49,9 @@ public class DiscordCommands
         return gateway.on(ChatInputInteractionEvent.class)
                       .flatMap(event -> handle(event).onErrorResume(thrown ->
                                                   {
-                                                      FLog.warning(String.format(
-                                                                                  "[Discord] /%s failed: %s",
-                                                                                  event.getCommandName(), 
-                                                                                  DiscordConnection.describeFailure(thrown)
-                                                                                ));
+                                                      FLog.warn("[Discord] /{} failed: {}",
+                                                              event.getCommandName(),
+                                                              DiscordConnection.describeFailure(thrown));
                                                       return Mono.empty();
                                                   }))
                       .then();
@@ -87,8 +83,8 @@ public class DiscordCommands
     {
         return switch (filter)
         {
-            case "admins" -> PlayerListUtil.buildFilteredList("Admin", plugin.al::isAdmin);
-            case "impostors" -> PlayerListUtil.buildFilteredList("Impostor", plugin.al::isAdminImpostor);
+            case "admins" -> PlayerListUtil.buildFilteredList("Admin", plugin.ranks()::isAdmin);
+            case "impostors" -> PlayerListUtil.buildFilteredList("Impostor", plugin.players()::isImpostor);
             case "famous" -> PlayerListUtil.buildFilteredList("Famous Player", PlayerListUtil::isFamous);
             default -> PlayerListUtil.buildRankList();
         };
@@ -111,35 +107,51 @@ public class DiscordCommands
         final DiscordBridge.PendingVerification verification = pending.get();
         final String discordUserId = event.getInteraction().getUser().getId().asString();
 
-        return Mono.fromCallable(() -> verification.adminUuid().equals(
-                           plugin.dm.getDiscordLinkRepository().findAdminUuidByDiscordId(discordUserId)))
-                   .subscribeOn(Schedulers.boundedElastic())
-                   .flatMap(linked -> linked
-                           ? Mono.fromCallable(() -> verify(code, verification)).subscribeOn(bridge.mainThread())
-                                 .flatMap(outcome -> replyPrivately(event, outcome))
-                           : replyPrivately(event, "That code isn't for your linked account."))
+        return Mono.fromCallable(() -> verify(code, verification, discordUserId))
+                   .subscribeOn(bridge.mainThread())
+                   .flatMap(outcome -> replyPrivately(event, outcome))
                    .onErrorResume(thrown ->
                    {
-                       FLog.warning("[Discord] /verify failed: " + DiscordConnection.describeFailure(thrown));
-                       return replyPrivately(event, "Couldn't verify you, see the server log.");
+                    FLog.warn("[Discord] /verify failed: {}", DiscordConnection.describeFailure(thrown));
+                    return replyPrivately(event, "Couldn't verify you, see the server log.");
                    });
     }
 
-    private String verify(final String code, final DiscordBridge.PendingVerification verification)
+    private String verify(final String code, final DiscordBridge.PendingVerification verification, final String discordUserId)
     {
+        final boolean linked = plugin.players()
+                                     .getStaffByDiscordId(discordUserId)
+                                     .map(PlayerData::getUuid)
+                                     .filter(verification.adminUuid()::equals)
+                                     .isPresent();
+
+        if (!linked)
+            return "That code isn't for your linked account.";
+
         if (!bridge.completeVerification(code, verification))
             return "That code was already used or has expired.";
 
         final Player player = Bukkit.getPlayer(verification.playerUuid());
-        final Admin admin = plugin.al.getAdminByUuid(verification.adminUuid());
-
-        if (player == null || admin == null || !admin.isActive() || !admin.getName().equalsIgnoreCase(player.getName()))
+        if (player == null)
             return "That player is no longer online. Rejoin the server for a fresh code.";
 
-        plugin.al.verifyIdentity(player, admin);
+        final PlayerData admin = plugin.players().getData(player);
+        if (!admin.isActiveStaff())
+            return "That admin entry is no longer active.";
 
-        FLog.info(String.format("[Discord] Verified %s as admin %s.", player.getName(), admin.getName()));
+        // Same as /saconfig add: being online on the linked account vouches for this address.
+        final String ip = player.getAddress().getAddress().getHostAddress();
+        admin.setIp(ip);
+        admin.trustIp(ip);
+        admin.getFreezeData().setFrozen(false);
+        plugin.players().saveData(admin);
 
+        player.setOp(true);
+        player.updateCommands();
+        plugin.ranks().updatePlayerTeam(player);
+        MessageUtils.send(player, "<green>You have been verified as an admin.");
+
+        FLog.info("[Discord] Verified {} as admin.", player.getName());
         return String.format("Verified **%s**. You are an admin in game again.", player.getName());
     }
 
@@ -162,39 +174,25 @@ public class DiscordCommands
             return replyPrivately(event, "That code is unknown or expired. Run `/link` in-game to get a fresh one.");
 
         final UUID adminUuid = pendingUuid.get();
-        final Optional<Admin> admin = Optional.ofNullable(plugin.al.getAdminByUuid(adminUuid));
-        if (admin.isEmpty())
-            return replyPrivately(event, "Internal error: admin record for the code is gone. Try again.");
-
-        final Admin linkedAdmin = admin.get();
         final String discordUserId = event.getInteraction().getUser().getId().asString();
 
-        return Mono.fromCallable(() -> persistLink(linkedAdmin, adminUuid, discordUserId))
-                   .subscribeOn(Schedulers.boundedElastic())
-                   .flatMap(saved -> saved
-                                    ? replyPrivately(event,
-                                            "Linked as **" + linkedAdmin.getName() + "** (" + linkedAdmin.getRankId() + ").")
-                                    : replyPrivately(event, "Couldn't save the link — see server log. Try again."));
-    }
+        // Player records belong to the main thread, so the lookup and the write both happen there.
+        return Mono.fromCallable(() -> Optional.ofNullable(plugin.players().getData(adminUuid))
+                                               .filter(PlayerData::isActiveStaff)
+                                               .map(admin -> new LinkResult(admin.getUsername(), admin.getRankId().orElse("?"),
+                                                       plugin.players().linkDiscord(admin, discordUserId))))
+                   .subscribeOn(bridge.mainThread())
+                   .flatMap(result ->
+                   {
+                       if (result.isEmpty())
+                           return replyPrivately(event, "Internal error: admin record for the code is gone. Try again.");
 
-    private boolean persistLink(final Admin admin, final UUID adminUuid, final String discordUserId)
-    {
-        final DiscordLinkRepository repo = plugin.dm.getDiscordLinkRepository();
-        try
-        {
-            repo.deleteByAdminUuid(adminUuid);
-            repo.deleteByDiscordUserId(discordUserId);
-            repo.insert(adminUuid, discordUserId);
-        }
-        catch (SQLException ex)
-        {
-            FLog.warning("[Discord] /link failed for " + admin.getName() + ": " + ex.getMessage());
-            return false;
-        }
-
-        DiscordLinkJsonSync.writeSnapshot(plugin, repo);
-        FLog.info("[Discord] Linked admin " + admin.getName() + " ↔ Discord user " + discordUserId + ".");
-        return true;
+                       final LinkResult linked = result.get();
+                       FLog.info("[Discord] Linked admin {} to Discord user {} as {}.",
+                               linked.username(), discordUserId, linked.identifier());
+                       return replyPrivately(event, String.format("Linked as **%s** (%s). Your identifier is `%s`.",
+                               linked.username(), linked.rankId(), linked.identifier()));
+                   });
     }
 
     private Mono<Void> handleUnlink(final ChatInputInteractionEvent event)
@@ -202,34 +200,22 @@ public class DiscordCommands
         final String discordUserId = event.getInteraction().getUser().getId().asString();
 
         return Mono.fromCallable(() -> removeLink(discordUserId))
-                   .subscribeOn(Schedulers.boundedElastic())
+                   .subscribeOn(bridge.mainThread())
                    .flatMap(outcome -> replyPrivately(event, switch (outcome)
                    {
                        case REMOVED -> "Link removed.";
                        case NOT_LINKED -> "You aren't linked.";
-                       case FAILED -> "Couldn't remove the link — see server log.";
                    }));
     }
 
     private UnlinkOutcome removeLink(final String discordUserId)
     {
-        final DiscordLinkRepository repo = plugin.dm.getDiscordLinkRepository();
-        final boolean removed;
-        try
-        {
-            removed = repo.deleteByDiscordUserId(discordUserId);
-        }
-        catch (SQLException ex)
-        {
-            FLog.warning("[Discord] /unlink failed for " + discordUserId + ": " + ex.getMessage());
-            return UnlinkOutcome.FAILED;
-        }
-
-        if (!removed)
+        final Optional<PlayerData> linked = plugin.players().getStaffByDiscordId(discordUserId);
+        if (linked.isEmpty())
             return UnlinkOutcome.NOT_LINKED;
 
-        DiscordLinkJsonSync.writeSnapshot(plugin, repo);
-        FLog.info("[Discord] Unlinked Discord user " + discordUserId + ".");
+        plugin.players().unlinkDiscord(linked.get());
+        FLog.info("[Discord] Unlinked Discord user {} from {}.", discordUserId, linked.get().getUsername());
         return UnlinkOutcome.REMOVED;
     }
 
@@ -244,7 +230,11 @@ public class DiscordCommands
     private enum UnlinkOutcome
     {
         REMOVED,
-        NOT_LINKED,
-        FAILED
+        NOT_LINKED
     }
+
+    /**
+     * What a successful {@code /link} reports back, read on the main thread.
+     */
+    private record LinkResult(String username, String rankId, String identifier) {}
 }

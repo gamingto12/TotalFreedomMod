@@ -32,7 +32,7 @@ import discord4j.rest.util.AllowedMentions;
 import discord4j.rest.util.Color;
 import reactor.core.publisher.Mono;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
+import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import me.totalfreedom.totalfreedommod.util.ChatMentionUtil;
 import me.totalfreedom.totalfreedommod.util.FLog;
@@ -85,10 +85,10 @@ public abstract class AbstractDiscordChatRelay
     private final Optional<String> channelFormat;
     private final Optional<String> chatFormat;
     private final Consumer<Component> chatAction;
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
     private final DiscordBridge bridge;
 
-    public AbstractDiscordChatRelay(Supplier<Optional<Snowflake>> channelSupplier, String channelFormat, String chatFormat, Consumer<Component> chatAction, TotalFreedomMod plugin, DiscordBridge bridge)
+    public AbstractDiscordChatRelay(Supplier<Optional<Snowflake>> channelSupplier, String channelFormat, String chatFormat, Consumer<Component> chatAction, FreedomAPI plugin, DiscordBridge bridge)
     {
         this.channelSupplier = channelSupplier;
         this.channelFormat = configured(channelFormat);
@@ -116,8 +116,8 @@ public abstract class AbstractDiscordChatRelay
                 .flatMap(event -> handleMessage(event)
                         .onErrorResume(thrown ->
                         {
-                            FLog.warning(String.format("[Discord] Dropped an inbound message: %s",
-                                    DiscordConnection.describeFailure(thrown)));
+                            FLog.warn("[Discord] Dropped an inbound message: {}",
+                                    DiscordConnection.describeFailure(thrown));
                             return Mono.empty();
                         }))
                 .then();
@@ -162,7 +162,7 @@ public abstract class AbstractDiscordChatRelay
             }
             catch (Exception ex)
             {
-                FLog.warning("[Discord] Failed to send system message to Discord: " + ex.getMessage());
+                FLog.warn("[Discord] Failed to send system message to Discord", ex);
             }
         });
     }
@@ -494,9 +494,9 @@ public abstract class AbstractDiscordChatRelay
 
     private void failRelayChannelSend(final String failureDescription, final Optional<Throwable> err)
     {
-        FLog.warning(String.format("[Discord] Failed to %s: %s",
+        FLog.warn("[Discord] Failed to {}: {}",
                 failureDescription,
-                err.map(thrown -> String.format(": %s", thrown.getMessage())).orElse("")));
+                err.map(thrown -> ": " + thrown.getMessage()).orElse(""));
     }
 
     /**

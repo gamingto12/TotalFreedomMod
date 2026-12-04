@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.bridge;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
@@ -10,7 +12,6 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
@@ -22,13 +23,13 @@ public class WorldEditBridge extends FreedomService
 
     private BukkitTask attachTask = null;
 
-    public WorldEditBridge(TotalFreedomMod plugin)
+    public WorldEditBridge(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         if (!ConfigEntry.WORLDEDIT_ENABLED.getBoolean())
         {
@@ -62,8 +63,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Throwable t)
         {
-            FLog.warning("Failed to attach WorldEdit hook: " + t.getMessage());
-            FLog.warning(t);
+            FLog.warn("Failed to attach WorldEdit hook", t);
             hook = null;
         }
     }
@@ -87,7 +87,7 @@ public class WorldEditBridge extends FreedomService
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         if (attachTask != null)
         {
@@ -150,7 +150,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set WorldEdit limit", ex);
         }
     }
 
@@ -164,7 +164,7 @@ public class WorldEditBridge extends FreedomService
             }
             catch (Exception ex)
             {
-                FLog.severe(ex);
+                FLog.error("Failed to get WorldEdit", ex);
             }
         }
         return worldedit;
@@ -184,7 +184,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get session for player {}", player.getName(), ex);
             return null;
         }
     }
@@ -206,7 +206,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (NoSuchMethodException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get selection for player {}", player.getName(), ex);
             return null;
         }
 
@@ -222,12 +222,12 @@ public class WorldEditBridge extends FreedomService
             if (ex.getCause() != null &&
                 ex.getCause().getClass().getSimpleName().equals("IncompleteRegionException"))
                 return null;
-            FLog.severe(ex);
+            FLog.error("Failed to get selection", ex);
             return null;
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get selection", ex);
             return null;
         }
 
@@ -251,7 +251,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get selection point", ex);
             return null;
         }
 
@@ -291,7 +291,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to adapt selection", ex);
             return null;
         }
 
@@ -315,7 +315,7 @@ public class WorldEditBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to check if WorldEdit is enabled", ex);
         }
         return false;
     }

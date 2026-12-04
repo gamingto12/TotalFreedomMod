@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.blocking.MobBlocker;
+
 import org.bukkit.GameRules;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EntityType;
@@ -8,7 +10,8 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
 @Permission(permission = "tfm.server.moblimiter")
@@ -29,7 +32,7 @@ public class Command_moblimiter extends FCommand
 
             msg(sender, "<gray>Currently blocked entity types:");
             msg(sender, "<types>", MessageUtils.joinedList("types",
-                    plugin().mb.getBlockedMobTypes().stream().map(key -> key.asString()).toList(),
+                    plugin().services().require(MobBlocker.class).getBlockedMobTypes().stream().map(key -> key.asString()).toList(),
                     NamedTextColor.WHITE));
         }
         else
@@ -57,13 +60,13 @@ public class Command_moblimiter extends FCommand
     @Subcommand("allow")
     public void allowEntityType(CommandSender sender, @Resolve(value = "EntityType", strategy = "mobs") EntityType type)
     {
-        if (!plugin().mb.isMobTypeBlocked(type))
+        if (!plugin().services().require(MobBlocker.class).isMobTypeBlocked(type))
         {
             msg(sender, "<gray><type> is not a blocked mob type.", Placeholder.unparsed("type", type.key().asString()));
             return;
         }
 
-        plugin().mb.allowMobType(type);
+        plugin().services().require(MobBlocker.class).allowMobType(type);
         showStatus(sender);
     }
 
@@ -71,13 +74,13 @@ public class Command_moblimiter extends FCommand
     @Subcommand("block")
     public void blockEntityType(CommandSender sender, @Resolve(value = "EntityType", strategy = "mobs") EntityType type)
     {
-        if (plugin().mb.isMobTypeBlocked(type))
+        if (plugin().services().require(MobBlocker.class).isMobTypeBlocked(type))
         {
             msg(sender, "<gray><type> is already a blocked mob type.", Placeholder.unparsed("type", type.key().asString()));
             return;
         }
 
-        plugin().mb.blockMobType(type);
+        plugin().services().require(MobBlocker.class).blockMobType(type);
         showStatus(sender);
     }
 
@@ -86,7 +89,7 @@ public class Command_moblimiter extends FCommand
     public void setMobLimiterLimit(CommandSender sender, int limit)
     {
         ConfigEntry.MOB_LIMITER_MAX.setInteger(Math.clamp(limit, 1, 2000));
-        plugin().config.save();
+        plugin().config().save();
         showStatus(sender);
     }
 
@@ -94,8 +97,8 @@ public class Command_moblimiter extends FCommand
     public void setMobLimiterState(CommandSender sender, boolean value)
     {
         ConfigEntry.MOB_LIMITER_ENABLED.setBoolean(value);
-        plugin().gr.setGameRule(GameRules.SPAWN_MOBS, !ConfigEntry.MOB_LIMITER_ENABLED.getBoolean());
-        plugin().config.save();
+        plugin().gameRules().setGameRule(GameRules.SPAWN_MOBS, !ConfigEntry.MOB_LIMITER_ENABLED.getBoolean());
+        plugin().config().save();
         showStatus(sender);
     }
 
@@ -103,7 +106,7 @@ public class Command_moblimiter extends FCommand
     @Subcommand("global")
     public void setGlobalEntityLimit(CommandSender sender, EntityType type, int limit)
     {
-        plugin().mb.setEntityLimit(type, false, Math.clamp(limit, 1, 2000));
+        plugin().services().require(MobBlocker.class).setEntityLimit(type, false, Math.clamp(limit, 1, 2000));
         showStatus(sender);
     }
 
@@ -111,7 +114,7 @@ public class Command_moblimiter extends FCommand
     @Subcommand("chunk")
     public void setChunkEntityLimit(CommandSender sender, EntityType type, int limit)
     {
-        plugin().mb.setEntityLimit(type, true, Math.clamp(limit, 1, 2000));
+        plugin().services().require(MobBlocker.class).setEntityLimit(type, true, Math.clamp(limit, 1, 2000));
         showStatus(sender);
     }
 
@@ -119,7 +122,7 @@ public class Command_moblimiter extends FCommand
     @Subcommand("clearglobal")
     public void clearGlobalEntityLimit(CommandSender sender, EntityType type)
     {
-        if (!plugin().mb.removeEntityLimit(type, false))
+        if (!plugin().services().require(MobBlocker.class).removeEntityLimit(type, false))
         {
             msg(sender, "<gray><type> has no world-wide entity limit.", Placeholder.unparsed("type", type.key().asString()));
             return;
@@ -131,7 +134,7 @@ public class Command_moblimiter extends FCommand
     @Subcommand("clearchunk")
     public void clearChunkEntityLimit(CommandSender sender, EntityType type)
     {
-        if (!plugin().mb.removeEntityLimit(type, true))
+        if (!plugin().services().require(MobBlocker.class).removeEntityLimit(type, true))
         {
             msg(sender, "<gray><type> has no per-chunk entity limit.", Placeholder.unparsed("type", type.key().asString()));
             return;
@@ -141,7 +144,7 @@ public class Command_moblimiter extends FCommand
 
     private java.util.List<String> formatLimits(boolean perChunk)
     {
-        return plugin().mb.getEntityLimits(perChunk)
+        return plugin().services().require(MobBlocker.class).getEntityLimits(perChunk)
                 .entrySet()
                 .stream()
                 .sorted(java.util.Map.Entry.comparingByKey())

@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
 import java.util.List;
 
 import org.bukkit.command.CommandSender;
@@ -8,7 +10,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.ChatMentionUtil;
 import me.totalfreedom.totalfreedommod.util.FUtil;
@@ -30,6 +33,6 @@ public class Command_say extends FCommand
                 .append(ChatMentionUtil.highlightAndPing(plugin(), FUtil.colorizeWithLinks(message, NamedTextColor.LIGHT_PURPLE), true));
 
         FUtil.bcastMsg(broadcast);
-        plugin().db.sendBroadcastMessage(sender.getName(), MessageUtils.toPlainText(broadcast), ConfigEntry.DISCORD_SAY_MESSAGE);
+        plugin().services().require(DiscordBridge.class).sendBroadcastMessage(sender.getName(), MessageUtils.toPlainText(broadcast), ConfigEntry.DISCORD_SAY_MESSAGE);
     }
 }

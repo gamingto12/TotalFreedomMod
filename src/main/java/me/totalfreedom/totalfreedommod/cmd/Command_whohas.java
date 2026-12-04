@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.bridge.EssentialsBridge;
+
 import java.util.List;
 
 import org.bukkit.Material;
@@ -11,7 +13,8 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 
 @Permission(permission = "tfm.admin.whohas")
 @Command(name = "whohas", aliases = "wh", description = "See who has a block and optionally clears the item.", usage = "/<command> [-clear] <item>")
@@ -43,7 +46,7 @@ public class Command_whohas extends FCommand
                                                             player.displayName()
                                                                   .colorIfAbsent(NamedTextColor.WHITE)
                                                                   .hoverEvent(HoverEvent.showText(Component.text(player.getName())))
-                                                                  .clickEvent(ClickEvent.suggestCommand(plugin().esb.isEssentialsEnabled() ?
+                                                                  .clickEvent(ClickEvent.suggestCommand(plugin().bridges().require(EssentialsBridge.class).isEssentialsEnabled() ?
                                                                                                            "/invsee " + player.getName() :
                                                                                                            "/data get entity " + player.getUniqueId() + " Inventory"))
                                                         )

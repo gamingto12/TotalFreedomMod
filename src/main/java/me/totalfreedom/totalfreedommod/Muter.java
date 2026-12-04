@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.List;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -13,10 +15,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
-import me.totalfreedom.totalfreedommod.util.FLog;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FSync;
 
 public class Muter extends FreedomService
@@ -24,18 +23,18 @@ public class Muter extends FreedomService
 
     public static final List<String> MUTE_COMMANDS = List.of("say", "me", "msg", "tell", "reply", "mail", ",");
 
-    public Muter(TotalFreedomMod plugin)
+    public Muter(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -60,16 +59,16 @@ public class Muter extends FreedomService
 
     private boolean shouldCancelChat(Player player)
     {
-        FPlayer fPlayer = plugin.pl.getPlayerSync(player);
+        PlayerData playerData = plugin.players().getData(player);
 
-        if (!fPlayer.isMuted())
+        if (!playerData.isMuted())
         {
             return false;
         }
 
-        if (plugin.al.isAdminSync(player))
+        if (plugin.ranks().isAdmin(player))
         {
-            fPlayer.setMuted(false);
+            playerData.setMuted(false);
             return false;
         }
 
@@ -82,18 +81,18 @@ public class Muter extends FreedomService
     {
 
         Player player = event.getPlayer();
-        FPlayer fPlayer = plugin.pl.getPlayer(event.getPlayer());
+        PlayerData playerData = plugin.players().getData(event.getPlayer());
 
         // Block commands if player is muted
-        if (!fPlayer.isMuted())
+        if (!playerData.isMuted())
         {
             return;
         }
 
         String message = event.getMessage();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
         {
-            fPlayer.setMuted(false);
+            playerData.setMuted(false);
             return;
         }
 

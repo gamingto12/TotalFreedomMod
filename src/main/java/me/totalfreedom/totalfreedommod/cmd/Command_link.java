@@ -1,12 +1,18 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import java.util.Optional;
+
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
 import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.admin.Admin;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 @Command(name = "link", description = "Generate a one-time code for admins to link their Discord account.", usage = "/link", aliases = {"tflink", "linkme", "tfmlink"})
 @Permission(permission = "tfm.admin.discordlink", source = SourceType.ONLY_IN_GAME)
@@ -15,21 +21,21 @@ public class Command_link extends FCommand
     @Callback
     public void link(Player player)
     {
-        if (plugin().db == null || !plugin().db.isReady())
+        if (plugin().services().require(DiscordBridge.class) == null || !plugin().services().require(DiscordBridge.class).isReady())
         {
             msg(player, "<red>Discord bridge is not enabled or not ready.");
             return;
         }
 
-        Admin admin = plugin().al.getAdmin(player);
-        if (admin == null)
+        final Optional<PlayerData> admin = plugin().players().getVerifiedStaff(player);
+        if (admin.isEmpty())
         {
             msg(player, "<red>You're not in the admin list.");
             return;
         }
 
-        String code = plugin().db.createPendingLink(admin.getUuid());
-        int ttlSeconds = plugin().db.getLinkCodeTtlSeconds();
+        String code = plugin().services().require(DiscordBridge.class).createPendingLink(admin.get().getUuid());
+        int ttlSeconds = plugin().services().require(DiscordBridge.class).getLinkCodeTtlSeconds();
 
         msg(
             player,

@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.blocking.command.CommandBlocker;
+
 import java.util.List;
 
 import org.bukkit.command.CommandSender;
@@ -7,11 +9,12 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Completer;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Greedy;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Completer;
+import me.totalfreedom.api.cmd.annotation.Greedy;
+import me.totalfreedom.api.cmd.annotation.Permission;
 
 @Command(name = "gcmd", description = "Send a command as someone else.", usage = "/gcmd <player> <command>")
 @Permission(permission = "tfm.admin.gcmd")
@@ -26,7 +29,7 @@ public class Command_gcmd extends FCommand
     @Callback
     public void runAsOtherPlayer(CommandSender sender, Player player, @Greedy String command)
     {
-        if (plugin().cb.isCommandBlocked(command, player) || plugin().cb.isCommandBlocked(command, sender))
+        if (plugin().services().require(CommandBlocker.class).isCommandBlocked(command, player) || plugin().services().require(CommandBlocker.class).isCommandBlocked(command, sender))
         {
             msg(sender, "<red>You cannot run blocked commands on another player.");
             return;

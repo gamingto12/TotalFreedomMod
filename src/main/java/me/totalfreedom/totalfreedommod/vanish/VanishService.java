@@ -1,5 +1,8 @@
 package me.totalfreedom.totalfreedommod.vanish;
 
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.vanish.IVanishService;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -22,7 +25,6 @@ import org.bukkit.event.server.ServerListPingEvent;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 
 /**
  * Single source of truth for vanish state.
@@ -32,25 +34,25 @@ import me.totalfreedom.totalfreedommod.TotalFreedomMod;
  * messages, ping sample/count, and read-only enforcement, is derived from that set through
  * {@link #isVanished} and {@link #canSee}, so callers should never track their own vanish flag.
  */
-public class VanishService extends FreedomService
+public class VanishService extends FreedomService implements IVanishService
 {
     public static final String SEE_PERMISSION = "tfm.vanish.see";
     public static final String BYPASS_PERMISSION = "tfm.vanish.bypass";
 
     private final Set<UUID> vanished = new HashSet<>();
 
-    public VanishService(TotalFreedomMod plugin)
+    public VanishService(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         for (UUID uuid : new HashSet<>(vanished))
         {
@@ -94,7 +96,7 @@ public class VanishService extends FreedomService
             return true;
         }
 
-        return viewingPlayer.getUniqueId().equals(target.getUniqueId()) || plugin.rm.hasPermission(viewer, SEE_PERMISSION);
+        return viewingPlayer.getUniqueId().equals(target.getUniqueId()) || plugin.ranks().hasPermission(viewer, SEE_PERMISSION);
     }
 
     public List<Player> visiblePlayersFor(CommandSender viewer)
@@ -265,6 +267,6 @@ public class VanishService extends FreedomService
      */
     private boolean isReadOnly(Player player)
     {
-        return isVanished(player) && !plugin.rm.hasPermission(player, BYPASS_PERMISSION);
+        return isVanished(player) && !plugin.ranks().hasPermission(player, BYPASS_PERMISSION);
     }
 }

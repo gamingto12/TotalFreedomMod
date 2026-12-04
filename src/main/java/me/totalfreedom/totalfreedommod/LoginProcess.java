@@ -1,7 +1,10 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
@@ -18,7 +21,6 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.admin.Admin;
 import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FSync;
@@ -33,16 +35,16 @@ public class LoginProcess extends FreedomService
     public List<UUID> TELEPORT_ON_JOIN = new ArrayList<>();
     public List<UUID> CLEAR_ON_JOIN = new ArrayList<>();
 
-    public LoginProcess(TotalFreedomMod plugin) 
+    public LoginProcess(FreedomAPI plugin) 
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart() {}
+    public void onStart() {}
 
     @Override
-    protected void onStop() {}
+    public void onStop() {}
 
     /*
      * Banning and Permban checks are their respective services
@@ -56,16 +58,7 @@ public class LoginProcess extends FreedomService
         }
 
         final String ip = event.getAddress().getHostAddress().trim();
-        final boolean isAdmin;
-        if (ConfigEntry.ADMINLIST_USE_UUID_ONLY.getBoolean()) 
-        {
-            final Admin uuidAdmin = plugin.al.getAdminByUuid(event.getUniqueId());
-            isAdmin = uuidAdmin != null && uuidAdmin.isActive();
-        } 
-        else 
-        {
-            isAdmin = plugin.al.getEntryByIp(ip) != null;
-        }
+        final boolean isAdmin = plugin.players().isVerifiedStaffLogin(event.getUniqueId(), ip);
 
         server.getOnlinePlayers()
               .stream()
@@ -102,8 +95,8 @@ public class LoginProcess extends FreedomService
         }
 
         // Check username against username filter
-        final TextFilterService textFilter = plugin.services.getService(TextFilterService.class);
-        if (textFilter != null && textFilter.matchesUsername(username))
+        final Optional<TextFilterService> textFilter = plugin.services().get(TextFilterService.class);
+        if (textFilter.isPresent() && textFilter.get().matchesUsername(username))
         {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
                 MessageUtils.parse("Your username contains prohibited language."));
@@ -132,16 +125,7 @@ public class LoginProcess extends FreedomService
 
         // Check if player is admin
         // Not safe to use TFM_Util.isSuperAdmin(player) because player.getAddress() will return a null until after player login.
-        final boolean isAdmin;
-        if (ConfigEntry.ADMINLIST_USE_UUID_ONLY.getBoolean()) 
-        {
-            final Admin uuidAdmin = plugin.al.getAdminByUuid(player.getId());
-            isAdmin = uuidAdmin != null && uuidAdmin.isActive();
-        } 
-        else 
-        {
-            isAdmin = plugin.al.getEntryByIp(ip) != null;
-        }
+        final boolean isAdmin = plugin.players().isVerifiedStaffLogin(player.getId(), ip);
 
         // Validation below this point
         if (isAdmin) // Player is superadmin
@@ -154,7 +138,7 @@ public class LoginProcess extends FreedomService
             {
                 for (Player onlinePlayer : server.getOnlinePlayers()) 
                 {
-                    if (!plugin.al.isAdmin(onlinePlayer)) 
+                    if (!plugin.ranks().isAdmin(onlinePlayer)) 
                     {
                         onlinePlayer.kick(net.kyori.adventure.text.Component.text("You have been kicked to free up room for an admin."));
                         count--;
@@ -205,16 +189,7 @@ public class LoginProcess extends FreedomService
         final Player player = event.getPlayer();
         final String ip = player.getAddress().getAddress().getHostAddress().trim();
 
-        final boolean isAdmin;
-        if (ConfigEntry.ADMINLIST_USE_UUID_ONLY.getBoolean()) 
-        {
-            final Admin uuidAdmin = plugin.al.getAdminByUuid(player.getUniqueId());
-            isAdmin = uuidAdmin != null && uuidAdmin.isActive();
-        } 
-        else 
-        {
-            isAdmin = plugin.al.getEntryByIp(ip) != null;
-        }
+        final boolean isAdmin = plugin.players().isVerifiedStaffLogin(player.getUniqueId(), ip);
         
         if (ConfigEntry.AUTO_OP_ENABLED.getBoolean() && !isAdmin) 
         {

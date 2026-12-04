@@ -1,28 +1,30 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.util.Vector;
 
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 public class Orbiter extends FreedomService
 {
 
-    public Orbiter(TotalFreedomMod plugin)
+    public Orbiter(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -35,16 +37,16 @@ public class Orbiter extends FreedomService
         }
 
         final Player player = event.getPlayer();
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
+        final PlayerData playerData = plugin.players().getData(player);
 
-        if (!fPlayer.isOrbiting())
+        if (!playerData.isOrbiting())
         {
             return;
         }
 
-        if (player.getVelocity().length() < fPlayer.orbitStrength() * (2.0 / 3.0))
+        if (player.getVelocity().length() < playerData.orbitStrength() * (2.0 / 3.0))
         {
-            player.setVelocity(new Vector(0, fPlayer.orbitStrength(), 0));
+            player.setVelocity(new Vector(0, playerData.orbitStrength(), 0));
         }
     }
 

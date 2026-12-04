@@ -4,7 +4,7 @@ import java.sql.SQLException;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
+import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.sql.ConnectionHandler;
 import me.totalfreedom.totalfreedommod.sql.StatementHandler;
 
@@ -20,11 +20,11 @@ import me.totalfreedom.totalfreedommod.sql.StatementHandler;
  */
 public abstract class DatabaseAdapter
 {
-    protected final TotalFreedomMod plugin;
+    protected final FreedomAPI plugin;
     protected final ConnectionHandler connectionHandler;
     protected final StatementHandler statementHandler;
 
-    protected DatabaseAdapter(TotalFreedomMod plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
+    protected DatabaseAdapter(FreedomAPI plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
     {
         this.plugin = plugin;
         this.connectionHandler = connectionHandler;
@@ -62,11 +62,6 @@ public abstract class DatabaseAdapter
     // ============================================
 
     /**
-     * Get the admin repository for this database type.
-     */
-    public abstract AdminRepository getAdminRepository();
-
-    /**
      * Get the ban repository for this database type.
      */
     public abstract BanRepository getBanRepository();
@@ -82,9 +77,10 @@ public abstract class DatabaseAdapter
     public abstract StrikeRepository getStrikeRepository();
 
     /**
-     * Get the Discord link repository for this database type.
+     * Whether {@code table} exists in the connected database. Used by migrations that move data
+     * out of tables later versions no longer create.
      */
-    public abstract DiscordLinkRepository getDiscordLinkRepository();
+    public abstract boolean tableExists(String table) throws SQLException;
 
     /**
      * Get the rank repository for this database type.
@@ -115,6 +111,11 @@ public abstract class DatabaseAdapter
      * Get the applied-migration ledger for this database type.
      */
     public abstract MigrationRepository getMigrationRepository();
+
+    /**
+     * Get the per-player economy balance repository for this database type.
+     */
+    public abstract EconomyRepository getEconomyRepository();
 
     /**
      * Get the punishment history repository for this database type.

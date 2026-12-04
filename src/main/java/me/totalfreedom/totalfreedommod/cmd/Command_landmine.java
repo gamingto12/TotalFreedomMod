@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.fun.Landminer;
+
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -7,10 +9,12 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Subcommand;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
+import me.totalfreedom.api.cmd.annotation.Subcommand;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.fun.Landminer.Landmine;
 
@@ -22,7 +26,7 @@ public class Command_landmine extends FCommand
     @Subcommand("list")
     public void list(Player player)
     {
-        plugin().lm.getLandmines().forEach(landmine -> msg(player, landmine.toString()));
+        plugin().services().require(Landminer.class).getLandmines().forEach(landmine -> msg(player, landmine.toString()));
     }
 
     @Callback
@@ -50,7 +54,7 @@ public class Command_landmine extends FCommand
 
         final Block landmine = player.getLocation().getBlock().getRelative(BlockFace.DOWN);
         landmine.setType(Material.TNT);
-        plugin().lm.add(new Landmine(landmine.getLocation(), player, clamped));
+        plugin().services().require(Landminer.class).add(new Landmine(landmine.getLocation(), player, clamped));
 
         msg(player, "<green>Landmine planted. Radius: <radius> blocks.", Formatter.number("radius", clamped));
     }

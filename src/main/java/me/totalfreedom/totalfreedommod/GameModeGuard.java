@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,19 +22,19 @@ public class GameModeGuard extends FreedomService
 {
     private final Map<UUID, RateWindow> changeWindows = new ConcurrentHashMap<>();
 
-    public GameModeGuard(TotalFreedomMod plugin)
+    public GameModeGuard(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         changeWindows.clear();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         changeWindows.clear();
     }
@@ -64,19 +66,19 @@ public class GameModeGuard extends FreedomService
             return;
         }
 
-        event.setCancelled(true);
-
-        if (perSecond == maxPerSecond + 1)
+        if (plugin.autoEject().ejectIf(player,
+                "gamemode_spam",
+                "was spamming game mode changes",
+                "You were changing your game mode too fast.",
+                () -> ConfigEntry.GAMEMODE_FLOOD_KICK_FLOODERS.getBoolean(true)))
         {
-            FLog.warning(player.getName() + " is spamming game mode changes; rate-limiting"
-                    + " and suppressing further warnings.");
-
-            if (ConfigEntry.GAMEMODE_FLOOD_KICK_FLOODERS.getBoolean(true))
+            if (perSecond == maxPerSecond + 1)
             {
-                FUtil.bcastMsg(player.getName() + " was automatically kicked for spamming"
-                        + " game mode changes.", NamedTextColor.RED);
-                plugin.ae.autoEject(player, "Kicked for spamming game mode changes.");
+                FLog.warn(player.getName() + " is spamming game mode changes; rate-limiting"
+                        + " and suppressing further warnings.");
             }
+
+            event.setCancelled(true);
         }
     }
 

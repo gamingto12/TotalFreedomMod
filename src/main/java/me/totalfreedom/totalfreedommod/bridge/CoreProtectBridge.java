@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.bridge;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -20,10 +22,8 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 import net.coreprotect.CoreProtect;
 import net.coreprotect.CoreProtectAPI;
-import net.coreprotect.utility.Util;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -33,13 +33,13 @@ public class CoreProtectBridge extends FreedomService
     private CoreProtectAPI coreProtectAPI;
     private final Set<String> pendingRollbacks = new HashSet<>();
 
-    public CoreProtectBridge(TotalFreedomMod plugin)
+    public CoreProtectBridge(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         coreProtectAPI = findCoreProtectAPI();
 
@@ -50,7 +50,7 @@ public class CoreProtectBridge extends FreedomService
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         coreProtectAPI = null;
     }
@@ -63,7 +63,7 @@ public class CoreProtectBridge extends FreedomService
         if (!event.hasItem()
                 || !isEnabled()
                 || event.getItem().getType() != Material.STICK
-                || !plugin.al.isAdmin(player))
+                || !plugin.ranks().isAdmin(player))
         {
             return;
         }
@@ -133,7 +133,7 @@ public class CoreProtectBridge extends FreedomService
             }
             catch (Exception ex)
             {
-                FLog.severe(ex);
+                FLog.error("Failed to execute rollback for {}", username, ex);
             }
         });
 
@@ -192,7 +192,7 @@ public class CoreProtectBridge extends FreedomService
             }
             catch (Exception ex)
             {
-                FLog.severe(ex);
+                FLog.error("Failed to execute restore for {}", username, ex);
             }
         });
 
@@ -232,7 +232,7 @@ public class CoreProtectBridge extends FreedomService
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to find CoreProtect API", ex);
             return null;
         }
     }

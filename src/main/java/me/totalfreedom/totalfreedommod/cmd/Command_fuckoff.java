@@ -1,10 +1,14 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.Fuckoff;
+
 import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
 
 @Permission(source = SourceType.ONLY_IN_GAME, permission = "tfm.admin.senior.fuckoff")
 @Command(name = "fuckoff", description = "You'll never even see it coming.", usage = "/fuckoff <on [radius (default=25)] | off>")
@@ -33,7 +37,7 @@ public class Command_fuckoff extends FCommand
     @Subcommand("off")
     public void disable(final Player sender)
     {
-        plugin().fo.disable(sender);
+        plugin().services().require(Fuckoff.class).disable(sender);
         msg(sender, "<gray>Fuckoff disabled.");
     }
 
@@ -41,7 +45,7 @@ public class Command_fuckoff extends FCommand
     {
         final double clamped = Math.clamp(radius, MIN_RADIUS, MAX_RADIUS);
 
-        plugin().fo.enable(sender, clamped);
+        plugin().services().require(Fuckoff.class).enable(sender, clamped);
 
         msg(sender, "<gray>Fuckoff enabled with radius <radius>.", Formatter.number("radius", clamped));
     }

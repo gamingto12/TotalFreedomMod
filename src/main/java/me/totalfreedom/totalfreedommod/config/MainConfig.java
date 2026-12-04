@@ -11,13 +11,14 @@ import java.util.List;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import me.totalfreedom.api.config.IMainConfig;
 import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.framework.PluginComponent;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 import org.apache.commons.io.FileUtils;
 
-public class MainConfig extends PluginComponent<TotalFreedomMod>
+public class MainConfig extends PluginComponent<TotalFreedomMod> implements IMainConfig
 {
 
     public static final String CONFIG_FILENAME = "config.yml";
@@ -47,7 +48,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
             }
             catch (IOException ex)
             {
-                FLog.severe(ex);
+                FLog.error("Failed to load configuration file", ex);
             }
 
             copyDefaultConfig(getConfigFile());
@@ -56,7 +57,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (Exception ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to load configuration file", ex);
         }
 
         defaults = tempDefaults;
@@ -84,8 +85,8 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
                     }
                     else
                     {
-                        FLog.warning("Value for " + entry.getConfigName() + " is of type "
-                                + value.getClass().getSimpleName() + ". Needs to be " + entry.getType().getSimpleName() + ". Using default value.");
+                        FLog.warn("Value for {} is of type {}. Needs to be {}. Using default value.",
+                                entry.getConfigName(), value.getClass().getSimpleName(), entry.getType().getSimpleName());
                     }
                 }
                 else
@@ -107,7 +108,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IOException | InvalidConfigurationException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to load configuration file", ex);
         }
     }
 
@@ -124,7 +125,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get {} as a String", entry.name(), ex);
         }
         return null;
     }
@@ -137,7 +138,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set {} to a String", entry.name(), ex);
         }
     }
 
@@ -149,7 +150,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get {} as a Double", entry.name(), ex);
         }
         return null;
     }
@@ -162,7 +163,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set {} to a Double", entry.name(), ex);
         }
     }
 
@@ -174,7 +175,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get {} as a Boolean", entry.name(), ex);
         }
         return null;
     }
@@ -187,7 +188,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set {} to a Boolean", entry.name(), ex);
         }
     }
 
@@ -199,7 +200,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get {} as an Integer", entry.name(), ex);
         }
         return null;
     }
@@ -212,7 +213,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set {} to an Integer", entry.name(), ex);
         }
     }
 
@@ -224,7 +225,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to get {} as a List", entry.name(), ex);
         }
         return null;
     }
@@ -237,7 +238,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IllegalArgumentException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to set {} to a List", entry.name(), ex);
         }
     }
 
@@ -288,7 +289,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IOException | InvalidConfigurationException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to save configuration file", ex);
         }
     }
 
@@ -299,7 +300,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
             return;
         }
 
-        FLog.info("Installing default configuration file template: " + targetFile.getPath());
+        FLog.info("Installing default configuration file template: {}", targetFile.getPath());
 
         try
         {
@@ -310,7 +311,7 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
         }
         catch (IOException ex)
         {
-            FLog.severe(ex);
+            FLog.error("Failed to copy default configuration file", ex);
         }
     }
 
@@ -338,13 +339,9 @@ public class MainConfig extends PluginComponent<TotalFreedomMod>
                 defaults.load(isr);
                 isr.close();
             }
-            catch (IOException ex)
+            catch (IOException | InvalidConfigurationException ex)
             {
-                FLog.severe(ex);
-            }
-            catch (InvalidConfigurationException ex)
-            {
-                FLog.severe(ex);
+                FLog.error("Failed to read defaults", ex);
             }
         }
 

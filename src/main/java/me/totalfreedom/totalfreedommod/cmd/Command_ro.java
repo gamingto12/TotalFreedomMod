@@ -13,7 +13,8 @@ import org.bukkit.entity.Player;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 
 @Permission(permission = "tfm.admin.ro")
 @Command(name = "ro", description = "Remove all blocks of a certain type in the radius of certain players.", usage = "/<command> <blocks> [radius] [players]")
@@ -29,7 +30,7 @@ public class Command_ro extends FCommand
     public void allPlayersWithRadius(CommandSender sender, @Resolve(value = "MaterialQuery", strategy = "mode=blocks,limit=24L,nonEmpty") List<Material> blocks, int radius)
     {
         removeNear(sender, blocks, radius, server().getOnlinePlayers().stream()
-                .filter(player -> !plugin().gs.profile(player.getWorld().getName())
+                .filter(player -> !plugin().generation().profile(player.getWorld().getName())
                                                .map(profile -> profile.world().roExempt())
                                                .orElse(false))
                 .map(player -> (Player) player)

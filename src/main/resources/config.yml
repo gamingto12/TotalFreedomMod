@@ -46,11 +46,6 @@ adminlist:
   # policy against Mojang calls; premium UUIDs must then be set manually or admins added while online.
   mojang_uuid_lookup: true
 
-  # When true, admin identity is matched strictly by UUID.  Otherwise, when false (default), the
-  # stored admin username is silently rewritten when a new user joins from a known admin IP.
-  # This is only intended for setups where a proxy server is already taking care of pre-auth.
-  use_uuid_only: false
-
 # ForceIP configuration
 forceip:
   enabled: false
@@ -438,6 +433,14 @@ crash_entities:
 # 0 disables the border.
 world_border: 1000000
 
+# Punishment points come from the punishment history. Only punishments a staff member issues by
+# hand count: kick, mute and blockcmd are 1 point, a tempban 3 and a ban 5. Reaching 9 points alerts
+# senior admins to review the player; nothing is banned automatically. A successful appeal
+# (/punishmenthistory revoke) removes an entry's points.
+punishment_points:
+  # Days a punishment keeps counting toward points before it drops off.
+  decay_days: 90
+
 # AutoEject runs when AntiSpam, AntiDrop, AntiNuke or a blocked command action trips.
 # Strikes are stored according to the player's IP address.
 autoeject:
@@ -464,7 +467,6 @@ explosive_radius: 4.0
 # Enable misc. features
 landmines_enabled: false
 mp44_enabled: false
-tossmob_enabled: false
 
 jumppad:
   mode: 'off'
@@ -627,8 +629,8 @@ discord:
   # ID for the admin console channel
   console_channel_id: ''
 
-  # Invite link to your Discord server
-  invite: 'https://discord.gg/yourinvitehere'
+  # ID for the player reports channel
+  reports_channel_id: ''
 
   # Format applied to Discord messages broadcast into in-game chat.
   # Available placeholders: {user}, {role}, {rolecolor}, {reply}, and {message}.
@@ -728,6 +730,17 @@ admininfo:
   - ' &2- And apply on our forums at the link:'
   - '&9https://tfreedom.boards.net/thread/4/application-super-admin-status-june'
 
+chatreaction:
+  enabled: false
+  interval: 120
+  duration: 10
+  length: 8
+  reward: 100
+  message: "<gold>Chat Reaction!\nType <phrase> to win!"
+  bar_message: "<gold>Type <phrase> to win!" # important to note that you shouldnt use /n here !!!
+  win_message: "<player><gold> won the chat reaction in <time>s and earned <reward> coins!"
+  no_win_message: "<gold>Nobody won the chat reaction."
+
 # Famous players - cannot be banned by username
 famous_players:
   - honeydew
@@ -812,20 +825,6 @@ disguises:
 
   # Maximum length of a disguise's tab list name.
   max_tablist_name_length: 32
-
-# HTTPD server
-httpd:
-  enabled: false
-  port: 28966
-  public_folder: ./public_html
-  # Folder schematics are served from. Leave blank to auto-detect
-  schem_folder: ''
-  # Whitelist for trusted proxies so that HTTD doesn't have to be served directly.
-  # If using a reverse proxy (e.g. nginx) then you *must* include the proxy IP here,
-  # which for Docker configurations is usually the bridge gateway, e.g. 172.18.0.1.
-  trusted_proxies:
-    - '127.0.0.1'
-    - '::1'
 
 # SSH server
 ssh:

@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.discord;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Date;
@@ -39,8 +41,7 @@ import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.admin.Admin;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import me.totalfreedom.totalfreedommod.util.FLog;
@@ -129,36 +130,34 @@ public class DiscordBridge extends FreedomService
     private volatile Optional<DiscordChatRelay> chatRelay = Optional.empty();
     private volatile Optional<DiscordAdminchatRelay> adminchatRelay = Optional.empty();
     private volatile Optional<DiscordConsoleRelay> consoleRelay = Optional.empty();
+    private volatile Optional<DiscordReportRelay> reportRelay = Optional.empty();
     private volatile Optional<BukkitTask> cleanupTask = Optional.empty();
     private volatile int linkCodeTtlSeconds;
     private volatile boolean startedWhileReloading;
 
-    public DiscordBridge(TotalFreedomMod plugin)
+    public DiscordBridge(FreedomAPI plugin)
     {
         super(plugin);
         this.mainThread = Schedulers.fromExecutor(Bukkit.getScheduler().getMainThreadExecutor(plugin));
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         startedWhileReloading = reloading;
 
         if (!Boolean.TRUE.equals(ConfigEntry.DISCORD_ENABLED.getBoolean()))
             return;
 
-        plugin.dm.whenReady(() ->
-                DiscordLinkJsonSync.reconcileFromJsonIfNewer(plugin, plugin.dm.getDiscordLinkRepository()));
-
         final Optional<String> token = configured(ConfigEntry.DISCORD_TOKEN.getString());
         if (token.isEmpty())
         {
-            FLog.warning("[Discord] discord.enabled is true but discord.token is empty; bridge will not start.");
+            FLog.warn("[Discord] discord.enabled is true but discord.token is empty; bridge will not start.");
             return;
         }
         if (configured(ConfigEntry.DISCORD_GUILD_ID.getString()).isEmpty())
         {
-            FLog.warning("[Discord] discord.guild_id is empty; bridge will not start.");
+            FLog.warn("[Discord] discord.guild_id is empty; bridge will not start.");
             return;
         }
 
@@ -175,7 +174,7 @@ public class DiscordBridge extends FreedomService
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         started = false;
         cleanupTask.ifPresent(BukkitTask::cancel);
@@ -195,6 +194,7 @@ public class DiscordBridge extends FreedomService
         chatRelay = Optional.empty();
         adminchatRelay = Optional.empty();
         consoleRelay = Optional.empty();
+        reportRelay = Optional.empty();
         pendingLinks.clear();
     }
 
@@ -231,7 +231,8 @@ public class DiscordBridge extends FreedomService
         return Mono.zip(
                         resolveChannel(gateway, ConfigEntry.DISCORD_PUBLIC_CHANNEL_ID.getString(), "public_channel_id"),
                         resolveChannel(gateway, ConfigEntry.DISCORD_ADMINCHAT_CHANNEL_ID.getString(), "adminchat_channel_id"),
-                        resolveChannel(gateway, ConfigEntry.DISCORD_CONSOLE_CHANNEL_ID.getString(), "console_channel_id"))
+                        resolveChannel(gateway, ConfigEntry.DISCORD_CONSOLE_CHANNEL_ID.getString(), "console_channel_id"),
+                        resolveChannel(gateway, ConfigEntry.DISCORD_REPORTS_CHANNEL_ID.getString(), "reports_channel_id"))
                 .map(resolved -> new DiscordSession(
                         gateway,
                         guildId,
@@ -239,8 +240,9 @@ public class DiscordBridge extends FreedomService
                         resolved.getT1().id(),
                         resolved.getT2().id(),
                         resolved.getT3().id(),
-                        String.format("public: %s | adminchat: %s | console: %s",
-                                resolved.getT1().name(), resolved.getT2().name(), resolved.getT3().name())));
+                        resolved.getT4().id(),
+                        String.format("public: %s | adminchat: %s | console: %s | reports: %s",
+                                resolved.getT1().name(), resolved.getT2().name(), resolved.getT3().name(), resolved.getT4().name())));
     }
 
     private Mono<Void> publishSession(final GatewayDiscordClient gateway, final DiscordSession opened)
@@ -252,10 +254,12 @@ public class DiscordBridge extends FreedomService
         final DiscordChatRelay openedChat = new DiscordChatRelay(plugin, this);
         final DiscordAdminchatRelay openedAdminchat = new DiscordAdminchatRelay(plugin, this);
         final DiscordConsoleRelay openedConsole = new DiscordConsoleRelay(plugin, this);
+        final DiscordReportRelay openedReports = new DiscordReportRelay(plugin, this);
 
         chatRelay = Optional.of(openedChat);
         adminchatRelay = Optional.of(openedAdminchat);
         consoleRelay = Optional.of(openedConsole);
+        reportRelay = Optional.of(openedReports);
 
         session = Optional.of(opened);
 
@@ -263,8 +267,7 @@ public class DiscordBridge extends FreedomService
                 .doOnNext(event ->
                 {
                     connection.reportConnected();
-                    FLog.info(String.format("[Discord] Gateway ready. Bot: %s",
-                            event.getSelf().getUsername()));
+                    FLog.info("[Discord] Gateway ready. Bot: {}", event.getSelf().getUsername());
                 })
                 .then();
 
@@ -275,7 +278,8 @@ public class DiscordBridge extends FreedomService
                 openedCommands.bind(gateway),
                 openedChat.bind(gateway),
                 openedAdminchat.bind(gateway),
-                openedConsole.bind(gateway));
+                openedConsole.bind(gateway),
+                openedReports.bind(gateway));
     }
 
     private void announceReady(final DiscordSession opened)
@@ -284,8 +288,7 @@ public class DiscordBridge extends FreedomService
 
         consoleRelay.ifPresent(DiscordConsoleRelay::attachAppender);
 
-        FLog.info(String.format("[Discord] Bridge ready. Guild: %s | %s",
-                opened.guildName(), opened.describeChannels()));
+        FLog.info("[Discord] Bridge ready. Guild: {} | {}", opened.guildName(), opened.describeChannels());
 
         final ConfigEntry greeting = startedWhileReloading
                 ? ConfigEntry.DISCORD_PLUGIN_RELOAD_MESSAGE
@@ -308,8 +311,8 @@ public class DiscordBridge extends FreedomService
                         String.format("[Discord] Registered slash commands on guild %s.", opened.guildName()))))
                 .onErrorResume(thrown ->
                 {
-                    FLog.warning(String.format("[Discord] Failed to register slash commands: %s",
-                            DiscordConnection.describeFailure(thrown)));
+                    FLog.warn("[Discord] Failed to register slash commands: {}",
+                            DiscordConnection.describeFailure(thrown));
                     return Mono.empty();
                 })
                 .then();
@@ -327,17 +330,15 @@ public class DiscordBridge extends FreedomService
                                          .map(channel -> new ResolvedChannel(Optional.of(id), channel.getName()))
                                          .switchIfEmpty(Mono.fromSupplier(() ->
                                          {
-                                             FLog.warning(String.format(
-                                                                        "[Discord] %s '%s' is not a text channel in the configured guild.",
-                                                                        configKey, rawId));
+                                             FLog.warn("[Discord] {} {}' is not a text channel in the configured guild.",
+                                                     configKey, rawId);
                                              return ResolvedChannel.none();
                                         })))
                     .defaultIfEmpty(ResolvedChannel.none())
                     .onErrorResume(thrown ->
                     {
-                        FLog.warning(String.format(
-                                                   "[Discord] Could not resolve %s '%s': %s",
-                                                   configKey, rawId, DiscordConnection.describeFailure(thrown)));
+                        FLog.warn("[Discord] Could not resolve {} '{}': {}",
+                                configKey, rawId, DiscordConnection.describeFailure(thrown));
                         return Mono.just(ResolvedChannel.none());
                     });
     }
@@ -362,9 +363,7 @@ public class DiscordBridge extends FreedomService
             }
             catch (Exception ex)
             {
-                FLog.warning(String.format(
-                                           "[Discord] Chat renderer threw, falling back to plain: %s",
-                                           ex.getMessage()));
+                FLog.warn("[Discord] Chat renderer threw, falling back to plain", ex);
                 rendered = Component.text(player.getName() + ": ").append(event.message());
             }
             relay.sendMessageToDiscord(rendered);
@@ -400,6 +399,15 @@ public class DiscordBridge extends FreedomService
                                           .replace("{reason}", configured(reason).orElse("No reason provided"))
                                           .replace("{time}", formatTimeForDiscord(expiry))
                                           .replace("{until}", formatUntilForDiscord(expiry))));
+    }
+
+    public void sendReportMessage(String reporter, String reportedPlayer, String reason)
+    {
+        if (currentReportsChannel().isEmpty())
+            return;
+
+        reportRelay.ifPresent(relay ->
+                relay.sendReport(reporter, reportedPlayer, reason));
     }
 
     private static String formatTimeForDiscord(Date expiry)
@@ -498,6 +506,11 @@ public class DiscordBridge extends FreedomService
         return getSession().flatMap(DiscordSession::consoleChannel);
     }
 
+    public Optional<Snowflake> currentReportsChannel()
+    {
+        return getSession().flatMap(DiscordSession::reportsChannel);
+    }
+
     public boolean isReady()
     {
         return session.isPresent();
@@ -533,22 +546,17 @@ public class DiscordBridge extends FreedomService
     }
 
     /**
-     * Gives an impostor-flagged player a code to verify with from Discord, provided the admin
-     * entry for their name has a linked Discord account. The link lookup is JDBC, so it runs on
-     * {@code boundedElastic} and the code is issued back on the main thread.
+     * Gives an imposter-flagged player a code to verify with from Discord, provided their staff
+     * record has a linked Discord account.
      */
     public void offerImpostorVerification(final Player player)
     {
-        final Admin admin = plugin.al.getEntryByName(player.getName());
-        if (admin == null || !isReady())
+        if (!isReady())
             return;
 
-        Mono.fromCallable(() -> plugin.dm.getDiscordLinkRepository().findDiscordIdByAdminUuid(admin.getUuid()))
-            .subscribeOn(Schedulers.boundedElastic())
-            .publishOn(mainThread)
-            .subscribe(ignored -> sendVerificationCode(player, admin.getUuid()),
-                       thrown -> FLog.warning(String.format("[Discord] Could not look up the link for %s: %s",
-                               admin.getName(), DiscordConnection.describeFailure(thrown))));
+        final PlayerData staff = plugin.players().getData(player);
+        if (staff.getDiscordId().isPresent())
+            sendVerificationCode(player, staff.getUuid());
     }
 
     /**
@@ -633,7 +641,7 @@ public class DiscordBridge extends FreedomService
             }
             catch (NumberFormatException ex)
             {
-                FLog.warning(String.format("[Discord] %s '%s' is not a valid Discord id.", configKey, raw));
+                FLog.warn("[Discord] {} '{}' is not a valid Discord id.", configKey, raw);
                 return Optional.empty();
             }
         });

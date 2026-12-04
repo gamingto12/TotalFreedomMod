@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
-import me.totalfreedom.totalfreedommod.cmd.resolver.AbstractArgumentResolver;
+import me.totalfreedom.api.cmd.resolver.AbstractArgumentResolver;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 /**
@@ -61,7 +61,7 @@ public final class ResolverRegistry
         AbstractArgumentResolver<?> resolver = byName.get(name);
         if (resolver == null)
         {
-            FLog.warning(String.format("No argument resolver registered with the name '%s'", name));
+            FLog.warn("No argument resolver registered with the name '{}'", name);
         }
         return resolver;
     }

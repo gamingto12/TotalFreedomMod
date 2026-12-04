@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.rank.IConsoleSenderRegistry;
+import me.totalfreedom.api.rank.RankRole;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
@@ -15,7 +17,7 @@ import me.totalfreedom.totalfreedommod.util.FLog;
  * <p>
  * Reload by calling {@link #load()}.
  */
-public class ConsoleSenderRegistry
+public class ConsoleSenderRegistry implements IConsoleSenderRegistry
 {
 
     /**
@@ -31,11 +33,11 @@ public class ConsoleSenderRegistry
 
     private static final String ENTRY_SEPARATOR = ":";
 
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
 
     private final Map<String, String> senderToRankId = new HashMap<>();
 
-    public ConsoleSenderRegistry(TotalFreedomMod plugin)
+    public ConsoleSenderRegistry(FreedomAPI plugin)
     {
         this.plugin = plugin;
     }
@@ -47,7 +49,7 @@ public class ConsoleSenderRegistry
         final List<?> raw = ConfigEntry.HOST_SENDERS.getList();
         if (raw == null)
         {
-            FLog.warning("Host sender whitelist (config 'host_senders:') is missing. Identity-less senders "
+            FLog.warn("Host sender whitelist (config 'host_senders:') is missing. Identity-less senders "
                     + "will be denied, except the host channels, which hold their floor.");
             applyHostChannelFloor();
             return;
@@ -56,7 +58,7 @@ public class ConsoleSenderRegistry
         raw.forEach(this::loadEntry);
         applyHostChannelFloor();
 
-        FLog.info(String.format("Loaded %d console whitelist binding(s).", senderToRankId.size()));
+        FLog.info("Loaded {} console whitelist binding(s).", senderToRankId.size());
     }
 
     public String getRankIdForSender(String senderName)
@@ -77,7 +79,7 @@ public class ConsoleSenderRegistry
     {
         if (!(obj instanceof String))
         {
-            FLog.warning(String.format("Console whitelist entry is not a string, skipping: %s", obj));
+            FLog.warn("Console whitelist entry is not a string, skipping: {}", obj);
             return;
         }
 
@@ -85,8 +87,7 @@ public class ConsoleSenderRegistry
         final int colon = entry.indexOf(ENTRY_SEPARATOR);
         if (colon <= 0 || colon == entry.length() - 1)
         {
-            FLog.warning(String.format(
-                    "Console whitelist entry is malformed (expected '<rank_id>:<sender_name>'), skipping: %s", entry));
+            FLog.warn("Console whitelist entry is malformed (expected '<rank_id>:<sender_name>'), skipping: {}", entry);
             return;
         }
 
@@ -95,16 +96,14 @@ public class ConsoleSenderRegistry
 
         if (!isKnownRank(rankId))
         {
-            FLog.warning(String.format("Console whitelist entry references unknown rank '%s', skipping: %s",
-                    rankId, entry));
+            FLog.warn("Console whitelist entry references unknown rank '{}', skipping: {}", rankId, entry);
             return;
         }
 
         final String existing = senderToRankId.put(senderName, rankId);
         if (existing != null && !existing.equals(rankId))
         {
-            FLog.warning(String.format("Console whitelist binds sender '%s' to multiple ranks; using %s",
-                    senderName, rankId));
+            FLog.warn("Console whitelist binds sender '{}' to multiple ranks; using {}", senderName, rankId);
         }
     }
 
@@ -118,7 +117,7 @@ public class ConsoleSenderRegistry
         final CustomRank floor = hostChannelFloor();
         if (floor == null)
         {
-            FLog.warning("No rank fills the console floor role, so host channels keep whatever "
+            FLog.warn("No rank fills the console floor role, so host channels keep whatever "
                     + "'host_senders:' bound them to.");
             return;
         }
@@ -132,9 +131,8 @@ public class ConsoleSenderRegistry
 
             if (boundId != null)
             {
-                FLog.warning(String.format(
-                        "Console whitelist binds host channel '%s' to '%s', below the '%s' floor for host "
-                        + "channels; raising it.", channel, boundId, floor.getId()));
+                FLog.warn("Console whitelist binds host channel '{}' to '{}', below the '{}' floor for host "
+                        + "channels; raising it.", channel, boundId, floor.getId());
             }
 
             senderToRankId.put(channel, floor.getId());
@@ -146,9 +144,7 @@ public class ConsoleSenderRegistry
      */
     private CustomRank hostChannelFloor()
     {
-        return plugin.rm == null
-                ? null
-                : plugin.rm.getRegistry().byRole(RankRole.CONSOLE_FLOOR).orElse(null);
+        return plugin.ranks().getRegistry().byRole(RankRole.CONSOLE_FLOOR).orElse(null);
     }
 
     /**
@@ -157,14 +153,14 @@ public class ConsoleSenderRegistry
      */
     private boolean outranksFloor(final String rankId, final CustomRank floor)
     {
-        final CustomRank bound = plugin.rm.getCustomRank(rankId);
+        final CustomRank bound = plugin.ranks().getCustomRank(rankId);
 
-        return bound != null && plugin.rm.getRegistry().covers(bound, floor);
+        return bound != null && plugin.ranks().getRegistry().covers(bound, floor);
     }
 
     private boolean isKnownRank(final String rankId)
     {
-        return plugin.rm != null && plugin.rm.getCustomRank(rankId) != null;
+        return plugin.ranks().getCustomRank(rankId) != null;
     }
 
 }

@@ -10,8 +10,10 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.cmd.internal.FuzzyMatch;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.totalfreedommod.lockup.LockupEntry;
+import me.totalfreedom.totalfreedommod.lockup.LockupManager;
 
 @Command(name = "lockup", 
     description = "Mute, blind, freeze, and block commands for a player and everyone on its address for 24 hours.",
@@ -23,7 +25,7 @@ public class Command_lockup extends FCommand
     @Subcommand("list")
     public void list(CommandSender sender)
     {
-        final List<LockupEntry> entries = plugin().lu.getLockups();
+        final List<LockupEntry> entries = plugin().services().require(LockupManager.class).getLockups();
 
         if (entries.isEmpty())
         {
@@ -54,7 +56,7 @@ public class Command_lockup extends FCommand
                                              .filter(player -> !isAdmin(player))
                                              .toList();
 
-        targets.forEach(player -> plugin().lu.lockup(sender, player));
+        targets.forEach(player -> plugin().services().require(LockupManager.class).lockup(sender, player));
 
         msg(sender, "<gray>Locked up <count> player<plural>.",
                 Formatter.number("count", targets.size()),
@@ -67,7 +69,7 @@ public class Command_lockup extends FCommand
     {
         adminAction(sender, "<aqua>Purging all lockups");
 
-        final int count = plugin().lu.purge();
+        final int count = plugin().services().require(LockupManager.class).purge();
 
         msg(sender, "<gray>Purged <count> lockup<plural>.",
                 Formatter.number("count", count),
@@ -77,7 +79,7 @@ public class Command_lockup extends FCommand
     @Completer(value = "off", position = 0)
     public List<String> completeTarget(CommandSender sender, String partial)
     {
-        return FuzzyMatch.filter(plugin().lu.getLockups()
+        return FuzzyMatch.filter(plugin().services().require(LockupManager.class).getLockups()
                                             .stream()
                                             .flatMap(entry -> Stream.of(entry.username(), entry.ip()))
                                             .sorted()
@@ -89,7 +91,7 @@ public class Command_lockup extends FCommand
     @Subcommand("off")
     public void release(CommandSender sender, String target)
     {
-        plugin().lu.findByTarget(target).ifPresentOrElse(
+        plugin().services().require(LockupManager.class).findByTarget(target).ifPresentOrElse(
                 entry -> release(sender, entry),
                 () -> msg(sender, "<gray>No lockup is standing on that player or address."));
     }
@@ -97,7 +99,7 @@ public class Command_lockup extends FCommand
     @Callback
     public void lockup(CommandSender sender, Player player)
     {
-        final String ip = fplayer(player).getIp();
+        final String ip = getData(player).getIp();
 
         if (isProtectedAdmin(sender, player))
             return;
@@ -105,7 +107,7 @@ public class Command_lockup extends FCommand
         adminAction(sender, "<red>Locking up <player>",
                 Placeholder.unparsed("player", player.getName()));
 
-        final int held = plugin().lu.lockup(sender, player).size();
+        final int held = plugin().services().require(LockupManager.class).lockup(sender, player).size();
 
         msg(player, "<red>You have been locked up.");
         msg(sender, "<gray>Locked up <count> player<plural> on <ip>.",
@@ -119,7 +121,7 @@ public class Command_lockup extends FCommand
         adminAction(sender, "<aqua>Lifting lockup on <player>",
                 Placeholder.unparsed("player", entry.username()));
 
-        final int freed = plugin().lu.release(entry.ip()).size();
+        final int freed = plugin().services().require(LockupManager.class).release(entry.ip()).size();
 
         msg(sender, "<gray>Lifted lockup on <player>, freeing <count> online player<plural>.",
                 Placeholder.unparsed("player", entry.username()),

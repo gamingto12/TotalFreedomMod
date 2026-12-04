@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -13,12 +12,14 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.PluginProvider;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
-import me.totalfreedom.totalfreedommod.rank.RankManager;
+import me.totalfreedom.api.rank.IRankManager;
+import me.totalfreedom.api.rank.IRankRegistry;
 import me.totalfreedom.totalfreedommod.rank.RankRegistry;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 
@@ -43,7 +44,7 @@ public class Command_tag extends FCommand
 
         for (final Player player : server().getOnlinePlayers())
         {
-            final FPlayer playerdata = plugin().pl.getPlayer(player);
+            final PlayerData playerdata = plugin().players().getData(player);
             if (playerdata.getTag() != null)
             {
                 msg(
@@ -87,14 +88,14 @@ public class Command_tag extends FCommand
             return;
         }
 
-        final FPlayer player = plugin().pl.getPlayer(playerSender);
+        final PlayerData player = plugin().players().getData(playerSender);
         player.setTag(tag);
 
         msg(sender, "<gray>Tag set to '<tag>'.", MessageUtils.component("tag", player.getTag()));
 
         if (shortSave || longSave)
         {
-            if (!plugin().pl.saveCurrentTag(playerSender))
+            if (!plugin().players().saveCurrentTag(playerSender))
             {
                 msg(sender, "<gray>Could not save your tag.");
                 return;
@@ -120,14 +121,13 @@ public class Command_tag extends FCommand
 
         for (final Player player : server().getOnlinePlayers())
         {
-            final FPlayer playerdata = plugin().pl.getPlayer(player);
-            final PlayerData data = plugin().pl.getData(player);
+            final PlayerData data = plugin().players().getData(player);
 
-            if (hasTag(playerdata.getInternalTag()) || hasTag(data.getSavedTag()))
+            if (hasTag(data.getInternalTag()) || hasTag(data.getSavedTag()))
             {
                 count++;
-                playerdata.setTag(clearedTagValue);
-                plugin().pl.clearSavedTag(player);
+                data.setTag(clearedTagValue);
+                plugin().players().clearSavedTag(player);
             }
         }
 
@@ -182,16 +182,16 @@ public class Command_tag extends FCommand
 
     private void clearPlayerTag(Player player)
     {
-        plugin().pl.getPlayer(player).setTag(getClearedTagValue());
-        plugin().pl.clearSavedTag(player);
+        plugin().players().getData(player).setTag(getClearedTagValue());
+        plugin().players().clearSavedTag(player);
     }
 
     public static boolean containsForbidden(String plainText)
     {
         final List<String> terms = new ArrayList<>(FORBIDDEN_WORDS);
 
-        final RankManager rankManager = PluginProvider.get().rm;
-        final RankRegistry registry = rankManager.getRegistry();
+        final IRankManager rankManager = PluginProvider.get().ranks();
+        final IRankRegistry registry = rankManager.getRegistry();
 
         rankManager.getCustomRanksSorted()
                    .stream()

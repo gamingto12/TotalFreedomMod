@@ -9,21 +9,22 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
+import me.totalfreedom.api.PluginProvider;
 import me.totalfreedom.totalfreedommod.util.FUtil;
-
-import lombok.Getter;
 
 public class CommandBlockerEntry
 {
 
     public enum TokenType
     {
-        LITERAL, SINGLE, MULTI
+        LITERAL,
+        SINGLE,
+        MULTI
     }
 
     public static final class PatternToken
     {
+
         public final TokenType type;
         public final String value;
 
@@ -37,13 +38,9 @@ public class CommandBlockerEntry
         {
             String t = raw.trim().toLowerCase();
             if (t.equals("{*}"))
-            {
                 return new PatternToken(TokenType.MULTI, null);
-            }
             if (t.equals("{?}"))
-            {
                 return new PatternToken(TokenType.SINGLE, null);
-            }
             return new PatternToken(TokenType.LITERAL, t);
         }
 
@@ -53,19 +50,12 @@ public class CommandBlockerEntry
         }
     }
 
-    @Getter
     private final CommandBlockerRank rank;
-    @Getter
     private final CommandBlockerAction action;
-    @Getter
     private final String command;
-    @Getter
     private final String subCommand;
-    @Getter
     private final String message;
-    @Getter
     private final List<PatternToken> patternTokens;
-    @Getter
     private final boolean wildcardPattern;
     private final String bypassNode;
 
@@ -79,15 +69,14 @@ public class CommandBlockerEntry
         this.subCommand = renderTokens(this.patternTokens);
         boolean anyWildcard = false;
         for (PatternToken t : this.patternTokens)
-        {
             if (t.isWildcard())
             {
                 anyWildcard = true;
                 break;
             }
-        }
         this.wildcardPattern = anyWildcard;
-        this.message = "&7" + (message == null || message.equals("_") ? "That command is blocked." : message);
+        this.message = "&7" + (message == null || message.equals("_")
+                ? "That command is blocked." : message);
     }
 
     public String getBypassNode()
@@ -98,21 +87,15 @@ public class CommandBlockerEntry
     public static List<PatternToken> tokenize(String raw)
     {
         if (raw == null)
-        {
             return Collections.emptyList();
-        }
         String trimmed = raw.trim();
         if (trimmed.isEmpty())
-        {
             return Collections.emptyList();
-        }
         List<PatternToken> tokens = new ArrayList<>();
         for (String part : trimmed.split("\\s+"))
         {
             if (part.isEmpty())
-            {
                 continue;
-            }
             tokens.add(PatternToken.of(part));
         }
         return tokens;
@@ -121,22 +104,21 @@ public class CommandBlockerEntry
     private static String renderTokens(List<PatternToken> tokens)
     {
         if (tokens.isEmpty())
-        {
             return null;
-        }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < tokens.size(); i++)
         {
             if (i > 0)
-            {
                 sb.append(' ');
-            }
             PatternToken t = tokens.get(i);
             switch (t.type)
             {
-                case LITERAL -> sb.append(t.value);
-                case SINGLE -> sb.append("{?}");
-                case MULTI -> sb.append("{*}");
+                case LITERAL ->
+                    sb.append(t.value);
+                case SINGLE ->
+                    sb.append("{?}");
+                case MULTI ->
+                    sb.append("{*}");
             }
         }
         return sb.toString();
@@ -147,20 +129,12 @@ public class CommandBlockerEntry
         if (!wildcardPattern)
         {
             if (patternTokens.isEmpty())
-            {
                 return true;
-            }
             if (inputArgs.length < patternTokens.size())
-            {
                 return false;
-            }
             for (int i = 0; i < patternTokens.size(); i++)
-            {
                 if (!patternTokens.get(i).value.equals(inputArgs[i]))
-                {
                     return false;
-                }
-            }
             return true;
         }
         // Wildcard match: strict length, {?} = any one token, trailing {*} = 1+ tokens.
@@ -168,17 +142,11 @@ public class CommandBlockerEntry
         {
             PatternToken pt = patternTokens.get(i);
             if (pt.type == TokenType.MULTI)
-            {
                 return inputArgs.length > i;
-            }
             if (i >= inputArgs.length)
-            {
                 return false;
-            }
             if (pt.type == TokenType.LITERAL && !pt.value.equals(inputArgs[i]))
-            {
                 return false;
-            }
         }
         return inputArgs.length == patternTokens.size();
     }
@@ -187,12 +155,8 @@ public class CommandBlockerEntry
     {
         int n = 0;
         for (PatternToken t : patternTokens)
-        {
             if (t.type == TokenType.LITERAL)
-            {
                 n++;
-            }
-        }
         return n;
     }
 
@@ -203,19 +167,58 @@ public class CommandBlockerEntry
 
     public void doActions(CommandSender sender)
     {
-        if (action == CommandBlockerAction.BLOCK_AND_EJECT && sender instanceof Player)
+        if (action == CommandBlockerAction.BLOCK_AND_EJECT
+                && sender instanceof Player player)
         {
-            PluginProvider.get().ae.autoEject((Player) sender, "You used a prohibited command: " + command);
-            FUtil.bcastMsg(sender.getName() + " was automatically kicked for using harmful commands.", NamedTextColor.RED);
+            PluginProvider.get().autoEject().eject(player,
+                    "harmful_command",
+                    "attempted to use a harmful command",
+                    "You used a prohibited command: " + command);
             return;
         }
 
         if (action == CommandBlockerAction.BLOCK_UNKNOWN)
         {
-            FUtil.playerMsg(sender, "Unknown command. Type \"help\" for help.", NamedTextColor.WHITE);
+            FUtil.playerMsg(sender, "Unknown command. Type \"help\" for help.",
+                    NamedTextColor.WHITE);
             return;
         }
 
         FUtil.playerMsg(sender, FUtil.colorize(message));
+    }
+
+    public CommandBlockerRank getRank()
+    {
+        return rank;
+    }
+
+    public CommandBlockerAction getAction()
+    {
+        return action;
+    }
+
+    public String getCommand()
+    {
+        return command;
+    }
+
+    public String getSubCommand()
+    {
+        return subCommand;
+    }
+
+    public String getMessage()
+    {
+        return message;
+    }
+
+    public List<PatternToken> getPatternTokens()
+    {
+        return patternTokens;
+    }
+
+    public boolean isWildcardPattern()
+    {
+        return wildcardPattern;
     }
 }

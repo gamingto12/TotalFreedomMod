@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -60,19 +62,19 @@ public class TextFilterService extends FreedomService
     private final Map<AlertKey, Long> alertCooldowns = new HashMap<>();
     private long lastAlertCleanup;
 
-    public TextFilterService(TotalFreedomMod plugin)
+    public TextFilterService(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         reloadFilters();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         filters = List.of();
         usernameFilters = List.of();
@@ -350,8 +352,8 @@ public class TextFilterService extends FreedomService
         filters = compile(ConfigEntry.TEXT_FILTER_REGEX_FILTERS.getStringList());
         usernameFilters = compile(ConfigEntry.TEXT_FILTER_USERNAME_FILTERS.getStringList());
 
-        FLog.info("Loaded " + filters.size() + " text filter regex pattern(s) and "
-            + usernameFilters.size() + " username pattern(s).");
+        FLog.info("Loaded {} text filter regex pattern(s) and {} username pattern(s).",
+                filters.size(), usernameFilters.size());
     }
 
     private static List<Pattern> compile(List<String> raw)
@@ -371,7 +373,7 @@ public class TextFilterService extends FreedomService
             }
             catch (PatternSyntaxException ex)
             {
-                FLog.warning("Skipping invalid text filter regex: " + ex.getDescription());
+                FLog.warn("Skipping invalid text filter regex: {}", ex.getDescription());
             }
         }
 
@@ -380,7 +382,7 @@ public class TextFilterService extends FreedomService
 
     private boolean shouldFilter(Player player)
     {
-        return filterEnabled() && !plugin.al.isAdmin(player);
+        return filterEnabled() && !plugin.ranks().isAdmin(player);
     }
 
     private boolean filterEnabled()
@@ -491,8 +493,8 @@ public class TextFilterService extends FreedomService
                 Placeholder.unparsed("message", message));
 
         player.sendMessage(MessageUtils.parse("<red>Your message was blocked by the text filter."));
-        plugin.al.getOnlineAdmins().forEach(admin -> admin.sendMessage(feedback));
-        FLog.warning(String.format("[TextFilter] Blocked message from %s: %s", player.getName(), message), true);
+        plugin.players().getOnlineStaff().forEach(admin -> admin.sendMessage(feedback));
+        FLog.warn("[TextFilter] Blocked message from {}: {}", player.getName(), message);
     }
 
     private void notifyAdmins(Player player, ItemStack item, String message)
@@ -559,10 +561,10 @@ public class TextFilterService extends FreedomService
 
     private void notifyAdmins(String message, Component feedback)
     {
-        FLog.warning("[Text Filter] " + message, true);
+        FLog.warn("[Text Filter] {}", message);
         final Component notification = Component.text("[Text Filter] ", NamedTextColor.RED)
-            .append(feedback);
+                .append(feedback);
 
-        plugin.al.getOnlineAdmins().forEach(admin -> admin.sendMessage(notification));
+        plugin.players().getOnlineStaff().forEach(admin -> admin.sendMessage(notification));
     }
 }

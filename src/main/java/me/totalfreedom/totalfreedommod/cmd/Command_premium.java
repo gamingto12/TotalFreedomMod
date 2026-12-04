@@ -13,7 +13,9 @@ import org.bukkit.entity.Player;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 @Permission(source = SourceType.BOTH, permission = "tfm.admin.premium")
@@ -69,7 +71,7 @@ public class Command_premium extends FCommand
                         {
                             if (throwable != null)
                             {
-                                FLog.severe(throwable);
+                                FLog.error("Failed to query Minecraft Services", throwable);
                                 msg(sender, "<red>There was an error querying Minecraft Services.");
                                 return;
                             }

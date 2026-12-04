@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.time.Duration;
 import java.util.*;
 
@@ -23,7 +25,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.display.Displayable;
+import me.totalfreedom.api.display.Displayable;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import me.totalfreedom.totalfreedommod.util.FTask;
@@ -57,19 +59,19 @@ public class SignSpy extends FreedomService
         return side == Side.FRONT ? Side.BACK : Side.FRONT;
     }
 
-    public SignSpy(TotalFreedomMod plugin)
+    public SignSpy(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         this.pendingReverts = new HashMap<>();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         for (final UUID viewerId : List.copyOf(pendingReverts.keySet()))
         {
@@ -136,12 +138,12 @@ public class SignSpy extends FreedomService
         final String context = bothSides
                 ? (event.getSide() == Side.FRONT ? " (front)" : " (back)") : "";
 
-        final boolean editorIsAdmin = plugin.al.isAdmin(editor);
+        final boolean editorIsAdmin = plugin.ranks().isAdmin(editor);
 
         Component message = Component.empty();
         if (editorIsAdmin)
         {
-            final Displayable display = plugin.rm.getDisplay(editor);
+            final Displayable display = plugin.ranks().getDisplay(editor);
             String prefix = AdventureUtil.componentToPlainText(display.getColoredTag()).trim();
             if (prefix.isEmpty())
             {
@@ -212,13 +214,13 @@ public class SignSpy extends FreedomService
                     .append(Component.text("]", NamedTextColor.GRAY));
         }
 
-        for (final Player admin : plugin.al.getOnlineAdmins())
+        for (final Player admin : plugin.players().getOnlineStaff())
         {
             if (admin.equals(editor))
             {
                 continue;
             }
-            final PlayerData data = plugin.pl.getData(admin);
+            final PlayerData data = plugin.players().getData(admin);
             if (data == null || !data.getSignSpyMode().shows(editorIsAdmin))
             {
                 continue;

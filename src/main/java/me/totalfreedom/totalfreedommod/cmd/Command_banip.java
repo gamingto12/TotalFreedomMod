@@ -11,7 +11,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 
 @Command(name = "banip", description = "Bans an IP address or all known IP addresses for a player.", usage = "/banip <player|ip> [reason]")
 @Permission(permission = "tfm.admin.ban")
@@ -51,13 +52,13 @@ public class Command_banip extends FCommand
                 Placeholder.unparsed("reason", reason != null ? reason : ""));
 
         addressList.stream()
-                .filter(ip -> !plugin().bm.isIpBanned(ip.getHostAddress()))
+                .filter(ip -> !plugin().bans().isIpBanned(ip.getHostAddress()))
                 .forEach(ip -> 
                     {
                         final Ban ban = Ban.forPlayerIp(ip.getHostAddress(), sender, null, reason);
                         BanCommandUtil.addRangeIpIfEnabled(ban, ip.getHostAddress());
 
-                        if (plugin().bm.addBan(ban))
+                        if (plugin().bans().addBan(ban.issuedByStaff()))
                         {
                             server().getOnlinePlayers().stream()
                                 .filter(player -> Objects.requireNonNull(player.getAddress()).getAddress().equals(ip))

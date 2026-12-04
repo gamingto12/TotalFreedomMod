@@ -1,6 +1,10 @@
 package me.totalfreedom.totalfreedommod.fun;
 
-import java.util.*;
+import me.totalfreedom.api.FreedomAPI;
+
+import java.util.Map;
+import java.util.Arrays;
+import java.util.List;
 
 import org.bukkit.GameMode;
 import org.bukkit.Tag;
@@ -11,28 +15,20 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.util.Vector;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 import com.google.common.collect.Maps;
-import lombok.Getter;
-import lombok.Setter;
 
 public class Jumppads extends FreedomService
 {
 
     public static final double DAMPING_COEFFICIENT = 0.8;
-    //
     private final Map<Player, Boolean> pushMap = Maps.newHashMap();
-    //
-    @Getter
     private JumpPadMode mode;
-    @Getter
-    @Setter
     private double strength = 0.4;
 
-    public Jumppads(TotalFreedomMod plugin)
+    public Jumppads(FreedomAPI plugin)
     {
         super(plugin);
     }
@@ -48,11 +44,11 @@ public class Jumppads extends FreedomService
 
         if (foundMode == null)
         {
-            FLog.warning("Config contains invalid jumppad mode, defaulting to off");
+            FLog.warn("Config contains invalid jumppad mode, defaulting to off");
             foundMode = JumpPadMode.OFF;
 
             ConfigEntry.JUMPPAD_MODE.setString(foundMode.name().toLowerCase());
-            plugin.config.save();
+            plugin.config().save();
         }
 
         this.mode = foundMode;
@@ -61,30 +57,41 @@ public class Jumppads extends FreedomService
     @Override
     public void onStop()
     {
+        // unneeded
+    }
 
+    public JumpPadMode getMode()
+    {
+        return mode;
     }
 
     public void setMode(JumpPadMode mode)
     {
         this.mode = mode;
         ConfigEntry.JUMPPAD_MODE.setString(this.mode.name().toLowerCase());
-        plugin.config.save();
+        plugin.config().save();
+    }
+    
+    public double getStrength()
+    {
+        return strength;
+    }
+
+    public void setStrength(double strength)
+    {
+        this.strength = strength;
     }
 
     @EventHandler
     public void onPlayerMove(PlayerMoveEvent event)
     {
         if (mode == JumpPadMode.OFF || !event.hasExplicitlyChangedBlock())
-        {
             return;
-        }
 
         final Player player = event.getPlayer();
 
         if (player.getGameMode() == GameMode.SPECTATOR)
-        {
             return;
-        }
 
         final Block block = event.getTo().getBlock();
         final Vector velocity = player.getVelocity().clone();
@@ -93,51 +100,38 @@ public class Jumppads extends FreedomService
         {
             Boolean canPush = pushMap.get(player);
             if (canPush == null)
-            {
                 canPush = true;
-            }
+
             if (Tag.WOOL.isTagged(block.getRelative(0, -1, 0).getType()))
             {
                 if (canPush)
-                {
                     velocity.multiply(strength + 0.85).multiply(-1.0);
-                }
+
                 canPush = false;
             }
             else
-            {
                 canPush = true;
-            }
+
             pushMap.put(player, canPush);
         }
         else
         {
             if (Tag.WOOL.isTagged(block.getRelative(0, -1, 0).getType()))
-            {
                 velocity.add(new Vector(0.0, strength, 0.0));
-            }
 
             if (mode == JumpPadMode.NORMAL_AND_SIDEWAYS)
             {
                 if (Tag.WOOL.isTagged(block.getRelative(1, 0, 0).getType()))
-                {
                     velocity.add(new Vector(-DAMPING_COEFFICIENT * strength, 0.0, 0.0));
-                }
 
                 if (Tag.WOOL.isTagged(block.getRelative(-1, 0, 0).getType()))
-                {
                     velocity.add(new Vector(DAMPING_COEFFICIENT * strength, 0.0, 0.0));
-                }
 
                 if (Tag.WOOL.isTagged(block.getRelative(0, 0, 1).getType()))
-                {
                     velocity.add(new Vector(0.0, 0.0, -DAMPING_COEFFICIENT * strength));
-                }
 
                 if (Tag.WOOL.isTagged(block.getRelative(0, 0, -1).getType()))
-                {
                     velocity.add(new Vector(0.0, 0.0, DAMPING_COEFFICIENT * strength));
-                }
             }
         }
 
@@ -154,16 +148,8 @@ public class Jumppads extends FreedomService
         NORMAL("Madgeek", "normal", "adhd", "coffee", "on"),
         NORMAL_AND_SIDEWAYS("Normal and Sideways", "both");
 
-        @Getter
         private final String label;
-        @Getter
         private final List<String> alternateNames;
-
-        JumpPadMode(String label)
-        {
-            this.label = label;
-            this.alternateNames = Collections.emptyList();
-        }
 
         JumpPadMode(String label, String... alternativeNames)
         {
@@ -184,6 +170,16 @@ public class Jumppads extends FreedomService
                             || value.name().equalsIgnoreCase(input))
                     .findAny()
                     .orElseThrow(() -> new IllegalArgumentException("Invalid mode: " + input));
+        }
+
+        public String getLabel()
+        {
+            return label;
+        }
+
+        public List<String> getAlternateNames()
+        {
+            return alternateNames;
         }
     }
 }

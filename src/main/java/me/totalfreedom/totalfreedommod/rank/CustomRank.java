@@ -9,7 +9,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 
-import me.totalfreedom.totalfreedommod.display.Displayable;
+import me.totalfreedom.api.display.Displayable;
+import me.totalfreedom.api.rank.RankRole;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 
 /**
@@ -292,10 +293,6 @@ public class CustomRank implements Displayable, Comparable<CustomRank>
     {
         return "CustomRank{id=" + id + ", name=" + name + ", level=" + level + "}";
     }
-    
-    // ========================================================================
-    // Getters that Lombok might miss
-    // ========================================================================
     
     public String getId()
     {

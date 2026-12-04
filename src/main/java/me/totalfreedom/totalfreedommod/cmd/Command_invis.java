@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.bridge.EssentialsBridge;
+
 import java.util.List;
 
 import org.bukkit.command.CommandSender;
@@ -11,12 +13,13 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Subcommand;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
+import me.totalfreedom.api.cmd.annotation.Subcommand;
 
-@Command(name = "invis", description = "Shows (and optionally clears) invisisible players", usage = "/invis [clear]")
+@Command(name = "invis", description = "Shows (and optionally clears) invisible players", usage = "/invis [clear]")
 @Permission(permission = "tfm.admin.invis")
 public class Command_invis extends FCommand
 {
@@ -49,7 +52,7 @@ public class Command_invis extends FCommand
                                                                     player.displayName()
                                                                           .colorIfAbsent(NamedTextColor.WHITE)
                                                                           .hoverEvent(HoverEvent.showText(Component.text(player.getName())))
-                                                                          .clickEvent(ClickEvent.runCommand("/tp" + (plugin().esb.isEssentialsEnabled() ? "o " : " ") + player.getName()))
+                                                                          .clickEvent(ClickEvent.runCommand("/tp" + (plugin().bridges().require(EssentialsBridge.class).isEssentialsEnabled() ? "o " : " ") + player.getName()))
                                                     )
                                                 .toList();
 

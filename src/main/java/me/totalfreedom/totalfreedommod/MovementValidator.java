@@ -4,6 +4,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -33,7 +35,7 @@ public class MovementValidator extends FreedomService
 
     private final Map<UUID, Location> spawnLocations = new ConcurrentHashMap<>();
 
-    public MovementValidator(TotalFreedomMod plugin)
+    public MovementValidator(FreedomAPI plugin)
     {
         super(plugin);
     }
@@ -44,13 +46,13 @@ public class MovementValidator extends FreedomService
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         applyWorldBorders();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
     }
 
@@ -110,7 +112,7 @@ public class MovementValidator extends FreedomService
             return;
         }
 
-        if (event.getPlayer() == null || plugin.al.isAdmin(event.getPlayer()))
+        if (event.getPlayer() == null || plugin.ranks().isAdmin(event.getPlayer()))
         {
             return;
         }
@@ -138,7 +140,7 @@ public class MovementValidator extends FreedomService
 
     private void cancelIfMovementRequired(Player player, java.util.function.Consumer<Boolean> cancel)
     {
-        if (player == null || plugin.al.isAdmin(player) || !spawnLocations.containsKey(player.getUniqueId()))
+        if (player == null || plugin.ranks().isAdmin(player) || !spawnLocations.containsKey(player.getUniqueId()))
         {
             return;
         }
@@ -163,8 +165,8 @@ public class MovementValidator extends FreedomService
         final World world = loc != null ? loc.getWorld() : event.getPlayer().getWorld();
         event.getPlayer().setRespawnLocation(world.getSpawnLocation(), true);
         event.getPlayer().teleport(world.getSpawnLocation()); // It doesn't actually teleport the player, so we have to do it manually.
-        FLog.warning("[MovementValidator] " + event.getPlayer().getName()
-                + " joined out of bounds; relocated to " + world.getName() + " spawn.");
+        FLog.warn("[MovementValidator] {} joined out of bounds; relocated to {} spawn.",
+                event.getPlayer().getName(), world.getName());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -196,8 +198,7 @@ public class MovementValidator extends FreedomService
         }
         catch (Throwable t)
         {
-            FLog.warning("[MovementValidator] Failed to apply world border to "
-                    + world.getName() + ": " + t.getMessage());
+            FLog.warn("[MovementValidator] Failed to apply world border to {}", world.getName(), t);
         }
     }
 

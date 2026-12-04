@@ -1,5 +1,8 @@
 package me.totalfreedom.totalfreedommod.blocking.packet;
 
+import me.totalfreedom.totalfreedommod.MovementValidator;
+import me.totalfreedom.totalfreedommod.blocking.item.ItemValidator;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -31,13 +34,13 @@ import com.github.retrooper.packetevents.wrapper.play.server.*;
 
 import io.netty.buffer.ByteBuf;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
+import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.blocking.entity.EntityMetaPacketGuard;
 import me.totalfreedom.totalfreedommod.blocking.item.ContainerPacketGuard;
 import me.totalfreedom.totalfreedommod.blocking.sign.SignPacketGuard;
 import me.totalfreedom.totalfreedommod.blocking.spawner.SpawnerPacketGuard;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FSync;
 import me.totalfreedom.totalfreedommod.util.FTask;
@@ -58,7 +61,7 @@ final class CrashPacketListener extends PacketListenerAbstract
     private static final com.github.retrooper.packetevents.protocol.item.ItemStack EMPTY =
             com.github.retrooper.packetevents.protocol.item.ItemStack.EMPTY;
 
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
     private final boolean sanitizeOutbound;
     private final boolean entityMetadataGuard;
     private final EntityMetaPacketGuard.Limits entityLimits;
@@ -77,7 +80,7 @@ final class CrashPacketListener extends PacketListenerAbstract
     private final boolean containerBlockEntityGuard;
     private final boolean containerChunkGuard;
 
-    CrashPacketListener(TotalFreedomMod plugin, boolean sanitizeOutbound, boolean entityMetadataGuard,
+    CrashPacketListener(FreedomAPI plugin, boolean sanitizeOutbound, boolean entityMetadataGuard,
                              EntityMetaPacketGuard.Limits entityLimits, PacketSpamLimiter spamLimiter,
                              MovementGuard movementGuard, boolean movementGuardEnabled,
                              CommandDepthGuard commandDepthGuard,
@@ -281,15 +284,14 @@ final class CrashPacketListener extends PacketListenerAbstract
             return true;
         }
 
-        final FPlayer playerdata = plugin.pl.getPlayerSync(player);
+        final PlayerData playerdata = plugin.players().getData(player);
         final int count = playerdata.incrementAndGetMsgCount();
         final int limit = ConfigEntry.ANTISPAM_LIMIT.getInteger(8);
         if (count >= limit)
         {
             if (count == limit)
             {
-                FSync.bcastMsg(player.getName() + " was automatically kicked for spamming chat.", NamedTextColor.RED);
-                FSync.autoEject(player, "Kicked for spamming chat.");
+                FSync.eject(player, "chat_spam", "was spamming chat", "Kicked for spamming chat.");
             }
         }
 
@@ -352,7 +354,7 @@ final class CrashPacketListener extends PacketListenerAbstract
         {
             return;
         }
-        FLog.warning("[CommandDepthGuard] Blocked nested command from "
+        FLog.warn("[CommandDepthGuard] Blocked nested command from "
                 + describeUser(event) + " (>" + commandDepthGuard.maxDepth() + " brackets).");
     }
 
@@ -364,7 +366,8 @@ final class CrashPacketListener extends PacketListenerAbstract
             return false;
         }
 
-        if (plugin.mv != null && plugin.mv.isMovementRequired(id)
+        final Optional<MovementValidator> mv = plugin.services().get(MovementValidator.class);
+        if (mv.isPresent() && mv.get().isMovementRequired(id)
                 && movementGuard.recordAndCheckPendingJump(id, position.getX(), position.getY(), position.getZ()))
         {
             event.setCancelled(true);
@@ -385,7 +388,7 @@ final class CrashPacketListener extends PacketListenerAbstract
         event.setCancelled(true);
         if (decision == MovementGuard.Decision.PUNISH)
         {
-            punishSpeed(event, id);
+            punishSpeed(id);
         }
         return true;
     }
@@ -408,19 +411,17 @@ final class CrashPacketListener extends PacketListenerAbstract
         return null;
     }
 
-    private void punishSpeed(PacketReceiveEvent event, UUID id)
+    private void punishSpeed(UUID id)
     {
-        final String name = event.getUser().getName();
-        final String who = name != null ? name : id.toString();
-
-        FSync.bcastMsg(who + " is moving too quickly across chunks!", NamedTextColor.RED);
-
         Bukkit.getScheduler().runTask(plugin, FTask.guard("CrashPacketListener/ejectFastMover", () ->
         {
             final Player player = Bukkit.getPlayer(id);
             if (player != null)
             {
-                plugin.ae.autoEject(player, "Moving too quickly across chunks is not permitted.");
+                plugin.autoEject().eject(player,
+                        "too_fast",
+                        "was moving too fast",
+                        "Moving too quickly across chunks is not permitted.");
             }
         }));
     }
@@ -795,7 +796,7 @@ final class CrashPacketListener extends PacketListenerAbstract
         {
             return false;
         }
-        return plugin.iv.isCursed(bukkit);
+        return plugin.services().require(ItemValidator.class).isCursed(bukkit);
     }
 
 }

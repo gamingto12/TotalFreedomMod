@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.freeze;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -7,31 +9,33 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerMoveEvent;
 
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
 import me.totalfreedom.totalfreedommod.util.FUtil;
-
-import lombok.Getter;
 
 public class Freezer extends FreedomService
 {
 
-    @Getter
     private boolean globalFreeze = false;
 
-    public Freezer(TotalFreedomMod plugin)
+    public Freezer(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         globalFreeze = false;
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
+        // unused
+    }
+
+    public boolean isGlobalFreeze()
+    {
+        return globalFreeze;
     }
 
     public void setGlobalFreeze(boolean frozen)
@@ -44,39 +48,29 @@ public class Freezer extends FreedomService
         this.globalFreeze = false;
 
         for (Player player : server.getOnlinePlayers())
-        {
-            plugin.pl.getPlayer(player).getFreezeData().setFrozen(false);
-        }
+            plugin.players().getData(player).getFreezeData().setFrozen(false);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerMove(PlayerMoveEvent event)
     {
         if (!event.hasChangedPosition())
-        {
             return;
-        }
 
         final Player player = event.getPlayer();
 
-        if (plugin.al.isAdmin(player))
-        {
+        if (plugin.ranks().isAdmin(player))
             return;
-        }
 
-        final FreezeData fd = plugin.pl.getPlayer(player).getFreezeData();
+        final FreezeData fd = plugin.players().getData(player).getFreezeData();
         if (!fd.isFrozen() && !globalFreeze)
-        {
             return;
-        }
 
         FUtil.setFlying(player, true);
 
         Location loc = fd.getLocation();
         if (loc == null)
-        {
             loc = event.getFrom();
-        }
 
         event.setTo(loc);
     }

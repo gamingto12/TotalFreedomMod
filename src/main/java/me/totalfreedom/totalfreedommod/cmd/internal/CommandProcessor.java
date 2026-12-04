@@ -35,20 +35,20 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.cmd.CommandFailException;
-import me.totalfreedom.totalfreedommod.cmd.FCommand;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Completer;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Cooldown;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Greedy;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Resolve;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Subcommand;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Switch;
-import me.totalfreedom.totalfreedommod.cmd.resolver.AbstractArgumentResolver;
-import me.totalfreedom.totalfreedommod.cmd.resolver.ArgumentResolutionException;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Completer;
+import me.totalfreedom.api.cmd.annotation.Cooldown;
+import me.totalfreedom.api.cmd.annotation.Greedy;
+import me.totalfreedom.api.cmd.annotation.Permission;
+import me.totalfreedom.api.cmd.annotation.Resolve;
+import me.totalfreedom.api.cmd.annotation.Subcommand;
+import me.totalfreedom.api.cmd.annotation.Switch;
+import me.totalfreedom.api.cmd.resolver.AbstractArgumentResolver;
+import me.totalfreedom.api.cmd.resolver.ArgumentResolutionException;
 import me.totalfreedom.totalfreedommod.util.FLog;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -139,13 +139,13 @@ public final class CommandProcessor
         Command meta = command.getClass().getAnnotation(Command.class);
         if (meta == null)
         {
-            FLog.warning(String.format("%s is missing @Command; skipped", command.getClass().getSimpleName()));
+            FLog.warn("{} is missing @Command; skipped", command.getClass().getSimpleName());
             return;
         }
 
         // Apparently, brigadier is case-sensitive for the primary literal. Usage of toLowerCase() is to enforce lowercasing on them.
         commands.put(meta.name().toLowerCase(), new CommandProcessor(command, plugin, meta));
-        FLog.debug(String.format("Queued /%s for Brigadier registration", meta.name().toLowerCase()));
+        FLog.debug("Queued /{} for Brigadier registration", meta.name().toLowerCase());
 
         if (hooked.compareAndSet(false, true))
         {
@@ -196,8 +196,8 @@ public final class CommandProcessor
 
             if (!registered.contains(commandName))
             {
-                FLog.severe(String.format("/%s was rejected by the command registrar; another plugin already owns that label.",
-                    commandName));
+                FLog.error("/{} was rejected by the command registrar; another plugin already owns that label.",
+                        commandName);
                 return;
             }
 
@@ -207,15 +207,15 @@ public final class CommandProcessor
             List<String> lost = aliases.stream().filter(alias -> !registered.contains(alias)).toList();
             if (!lost.isEmpty())
             {
-                FLog.warning(String.format("/%s registered, but these aliases are owned by other plugins: %s",
-                    commandName, String.join(", ", lost)));
+                FLog.warn("/{} registered, but these aliases are owned by other plugins: {}",
+                        commandName, String.join(", ", lost));
             }
 
-            FLog.info(String.format("Registered /%s (aliases: %s)", commandName, String.join(", ", aliases)));
+            FLog.info("Registered /{} (aliases: {})", commandName, String.join(", ", aliases));
         }
         catch (Exception e)
         {
-            FLog.severe(String.format("Failed to register /%s: \n%s", commandName, ExceptionUtils.getRootCauseMessage(e)));
+            FLog.error("Failed to register /{}", commandName, e);
         }
     }
 
@@ -236,11 +236,11 @@ public final class CommandProcessor
 
         if (RootNodeEvictor.evict(registrar, label))
         {
-            FLog.debug(String.format("Evicted /%s from the dispatcher root (was %s)", label, owner));
+            FLog.debug("Evicted /{} from the dispatcher root (was {})", label, owner);
         }
         else
         {
-            FLog.warning(String.format("Could not evict /%s from the dispatcher root (owned by %s)", label, owner));
+            FLog.warn("Could not evict /{} from the dispatcher root (owned by {})", label, owner);
         }
     }
 
@@ -254,7 +254,7 @@ public final class CommandProcessor
         {
             return true;
         }
-        FLog.warning(String.format("%s.%s is not accessible; skipped.", command.getClass().getSimpleName(), method.getName()));
+        FLog.warn("{}.{} is not accessible; skipped.", command.getClass().getSimpleName(), method.getName());
         return false;
     }
 
@@ -269,7 +269,7 @@ public final class CommandProcessor
                 {
                     if (!isValidCompleterSignature(method))
                     {
-                        FLog.warning(String.format("%s has @Completer but an invalid signature (expected (SenderType, String) -> List<String>); skipped.", method.getName()));
+                        FLog.warn("{} has @Completer but an invalid signature (expected (SenderType, String) -> List<String>); skipped.", method.getName());
                         return;
                     }
                     Completer c = method.getAnnotation(Completer.class);
@@ -292,9 +292,8 @@ public final class CommandProcessor
                     {
                         rootHandlers.stream()
                                 .filter(prior -> conflicts(prior, method))
-                                .forEach(prior -> FLog.warning(String.format(
-                                        "Ambiguous root handlers on /%s:\n %s and %s cannot be told apart at parse time (%d argument(s) with overlapping tokens)",
-                                        commandName, method.getName(), prior.getName(), argumentCount(method))));
+                                .forEach(prior -> FLog.warn("Ambiguous root handlers on /{}:\n {} and {} cannot be told apart at parse time ({} argument(s) with overlapping tokens)",
+                                        commandName, method.getName(), prior.getName(), argumentCount(method)));
 
                         rootHandlers.add(method);
                         return;
@@ -308,9 +307,8 @@ public final class CommandProcessor
                     node.handlerMethods
                         .stream()
                         .filter(existing -> conflicts(existing, method))
-                        .forEach(existing -> FLog.warning(String.format(
-                                "Ambiguous handlers for subcommand \"%s\" on /%s:\n %s and %s cannot be told apart at parse time (%d argument(s) with overlapping tokens)",
-                                pathValue, commandName, method.getName(), existing.getName(), argumentCount(method))));
+                        .forEach(existing -> FLog.warn("Ambiguous handlers for subcommand \"{}\" on /{}:\n {} and {} cannot be told apart at parse time ({} argument(s) with overlapping tokens)",
+                                pathValue, commandName, method.getName(), existing.getName(), argumentCount(method)));
 
                     node.handlerMethods.add(method);
                 });
@@ -529,10 +527,9 @@ public final class CommandProcessor
                 : (List<String>) completerMethod.invoke(command, sender, typed);
                 suggestions.forEach(target::suggest);
             }
-            catch (Exception e)
+            catch (IllegalAccessException | InvocationTargetException e)
             {
-                Throwable cause = e.getCause() != null ? e.getCause() : e;
-                FLog.severe(String.format("Error in completer %s: \n%s", completerMethod.getName(), ExceptionUtils.getRootCauseMessage(cause)));
+                FLog.error("Error in completer {}", completerMethod.getName(), e);
             }
             return target.buildFuture();
         };
@@ -709,7 +706,7 @@ public final class CommandProcessor
                     
                     if (param.isAnnotationPresent(Switch.class) && !isSwitchParam(param)) 
                     {
-                        FLog.warning(String.format("@Switch on non-boolean parameter '%s' of /%s %s is ignored", param.getName(), commandName, subPath));
+                        FLog.warn("@Switch on non-boolean parameter '{}' of /{} {} is ignored", param.getName(), commandName, subPath);
                     }
                     
                     if (isSwitchParam(param)) 
@@ -790,7 +787,7 @@ public final class CommandProcessor
                         boolean greedy = param.isAnnotationPresent(Greedy.class);
                         
                         if (greedy && position != positionalParams.size() - 1) {
-                            FLog.warning(String.format("@Greedy on non-last parameter '%s' of /%s %s is ignored", param.getName(), commandName, subPath));
+                            FLog.warn("@Greedy on non-last parameter '{}' of /{} {} is ignored", param.getName(), commandName, subPath);
                             greedy = false;
                         }
 
@@ -913,15 +910,7 @@ public final class CommandProcessor
                     else if (type.isEnum())
                     {
                         String raw = ctx.getArgument(paramName, String.class);
-                        try
-                        {
-                            invokeArgs[i] = resolveEnum(type, raw);
-                        }
-                        catch (ArgumentResolutionException | IllegalArgumentException e)
-                        {
-                            sender.sendMessage(Component.text("Invalid value '" + raw + "' for argument: " + paramName, NamedTextColor.RED));
-                            return 0;
-                        }
+                        invokeArgs[i] = resolveEnum(type, raw, paramName);
                     }
                     else
                     {
@@ -954,13 +943,13 @@ public final class CommandProcessor
                     sender.sendMessage(are.getFormattedMessage());
                     return 0;
                 }
-                FLog.severe(String.format("Error in /%s %s: \n%s", commandName, subPath, ExceptionUtils.getRootCauseMessage(e)));
+                FLog.error("Error in /{} {}: \n{}", commandName, subPath, ExceptionUtils.getRootCauseMessage(e));
                 sender.sendMessage(Component.text("Command error: " + (cause == null || cause.getMessage() == null ? "Unknown cause" : cause.getMessage()), NamedTextColor.RED));
                 return 0;
             }
             catch (Exception e)
             {
-                FLog.severe(String.format("Error in /%s %s: \n%s", commandName, subPath, ExceptionUtils.getRootCauseMessage(e)));
+                FLog.error("Error in /{} {}: \n{}", commandName, subPath, ExceptionUtils.getRootCauseMessage(e));
                 return 0;
             }
         };
@@ -968,15 +957,22 @@ public final class CommandProcessor
 
 
     /**
-     * Resolves a non-{@link Resolve @Resolve} enum parameter through the 
-     * {@link me.totalfreedom.totalfreedommod.cmd.resolver.EnumArgumentResolver EnumArgumentResolver}, 
-     * forcing {@code mode=uppercase} so the raw token is always uppercased 
+     * Resolves a non-{@link Resolve @Resolve} enum parameter through the
+     * {@link me.totalfreedom.totalfreedommod.cmd.resolver.EnumArgumentResolver EnumArgumentResolver},
+     * forcing {@code mode=uppercase} so the raw token is always uppercased
      * before either the enum's {@code fromString} or {@code Enum::valueOf} lookup runs.
      */
-    private static Object resolveEnum(Class<?> enumType, String raw)
+    private static Object resolveEnum(Class<?> enumType, String raw, String paramName)
     {
         AbstractArgumentResolver<?> resolver = ResolverRegistry.byName("Enum");
-        return resolver.resolve(raw, "class=" + enumType.getName() + ",mode=uppercase");
+        try
+        {
+            return resolver.resolve(raw, "class=" + enumType.getName() + ",mode=uppercase");
+        }
+        catch (ArgumentResolutionException | IllegalArgumentException e)
+        {
+            throw new ArgumentResolutionException("Invalid value '" + raw + "' for argument: " + paramName);
+        }
     }
 
     public static String cooldownKey(String commandName, String subcommandValue)

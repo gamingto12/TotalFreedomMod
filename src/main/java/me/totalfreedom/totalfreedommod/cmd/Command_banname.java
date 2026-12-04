@@ -8,7 +8,8 @@ import org.bukkit.entity.Player;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
 import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 
 @Command(name = "banname", description = "Bans the specified name.", usage = "/banname <name> [reason]")
 @Permission(permission = "tfm.admin.ban")
@@ -38,7 +39,7 @@ public class Command_banname extends FCommand
         if (isProtectedAdminByName(sender, name))
             return;
 
-        if (plugin().bm.getByUsername(name) != null)
+        if (plugin().bans().getByUsername(name) != null)
         {
             msg(sender, "<gray><name> is already banned.", Placeholder.unparsed("name", name));
             return;
@@ -49,7 +50,7 @@ public class Command_banname extends FCommand
 
         final Ban ban = Ban.forPlayerName(name, sender, null, reason);
 
-        plugin().bm.addBan(ban);
+        plugin().bans().addBan(ban.issuedByStaff());
 
         adminAction(sender, "<red>Banning the username <name>",
                 Placeholder.unparsed("name", name));

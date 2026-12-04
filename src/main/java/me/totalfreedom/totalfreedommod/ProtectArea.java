@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.io.*;
 import java.lang.reflect.Type;
 import java.util.*;
@@ -14,9 +16,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
-import org.bukkit.event.block.*;
-import org.bukkit.event.entity.*;
-import org.bukkit.event.hanging.*;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
@@ -30,7 +29,6 @@ import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.SignChangeEvent;
-import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -82,13 +80,13 @@ public class ProtectArea extends FreedomService
 
     private BukkitTask itemSweepTask;
 
-    public ProtectArea(TotalFreedomMod plugin)
+    public ProtectArea(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         if (!ConfigEntry.PROTECTAREA_ENABLED.getBoolean())
             return;
@@ -96,7 +94,7 @@ public class ProtectArea extends FreedomService
         dataFile = new File(plugin.getDataFolder(), DATA_FILENAME);
 
         load();
-        plugin.dm.whenReady(this::load);
+        plugin.database().whenReady(this::load);
 
         itemSweepTask = Bukkit.getScheduler().runTaskTimer(
             plugin, FTask.guard("ProtectArea/sweepItems", this::sweepItems), ITEM_SWEEP_RATE, ITEM_SWEEP_RATE);
@@ -111,7 +109,7 @@ public class ProtectArea extends FreedomService
         if (dataFile == null)
             dataFile = new File(plugin.getDataFolder(), DATA_FILENAME);
 
-        if (plugin.dm != null && plugin.dm.isInitialized())
+        if (plugin.database() != null && plugin.database().isInitialized())
         {
             loadFromSqlAsync();
             return;
@@ -122,8 +120,8 @@ public class ProtectArea extends FreedomService
 
     private void loadFromSqlAsync()
     {
-        final ProtectedAreaRepository repo = plugin.dm.getProtectedAreaRepository();
-        plugin.dm.readAsync("ProtectArea/loadFromSql", repo.loadAllAsync(),
+        final ProtectedAreaRepository repo = plugin.database().getProtectedAreaRepository();
+        plugin.database().readAsync("ProtectArea/loadFromSql", repo.loadAllAsync(),
                             loaded -> applyLoadedAreas(repo, loaded),
                             () ->
                             {
@@ -147,7 +145,7 @@ public class ProtectArea extends FreedomService
 
         areas.clear();
         loaded.forEach(region -> areas.put(region.getUuid(), region));
-        FLog.info(String.format("Loaded %d protected area(s) from SQL database.", areas.size()));
+        FLog.info("Loaded {} protected area(s) from SQL database.", areas.size());
 
         reconcileFromJsonIfNewer(repo);
     }
@@ -175,9 +173,9 @@ public class ProtectArea extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe("Failed to read " + DATA_FILENAME + ": " + ex.getMessage());
+            FLog.error("Failed to read {}", DATA_FILENAME, ex);
         }
-        FLog.info("Loaded " + areas.size() + " protected area(s).");
+        FLog.info("Loaded {} protected area(s).", areas.size());
     }
 
     private List<ProtectedRegion> readJsonAreas() throws IOException
@@ -209,7 +207,7 @@ public class ProtectArea extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.warning(String.format("Failed to read %s: %s", DATA_FILENAME, ex.getMessage()));
+            FLog.warn("Failed to read {}", DATA_FILENAME, ex);
             return;
         }
 
@@ -230,8 +228,8 @@ public class ProtectArea extends FreedomService
               .filter(Boolean::booleanValue)
               .flatMap(ignored ->
               {
-                FLog.info(String.format("%s is newer than the database; rebuilding it from the file's %d protected area(s).",
-                                        DATA_FILENAME, jsonAreas.size()));
+                FLog.info("{} is newer than the database; rebuilding it from the file's {} protected area(s).",
+                        DATA_FILENAME, jsonAreas.size());
                 final Set<UUID> keep = jsonAreas.stream()
                                                 .map(ProtectedRegion::getUuid)
                                                 .collect(Collectors.toSet());
@@ -242,7 +240,7 @@ public class ProtectArea extends FreedomService
                            .map(ProtectedRegion::getUuid)
                            .filter(uuid -> !keep.contains(uuid))
                            .concatMap(repo::deleteAsync)
-                           .then(plugin.dm.syncMono("ProtectArea/applyReconciled",
+                           .then(plugin.database().syncMono("ProtectArea/applyReconciled",
                                                          () ->
                                                          {
                                                             areas.clear();
@@ -251,8 +249,7 @@ public class ProtectArea extends FreedomService
               })
               .onErrorResume(ex ->
               {
-                  FLog.warning(String.format("Failed to reconcile %s into the database: %s",
-                               DATA_FILENAME, ex.getMessage()));
+                  FLog.warn("Failed to reconcile {} into the database", DATA_FILENAME, ex);
                   return Mono.empty();
               })
               .then());
@@ -286,15 +283,14 @@ public class ProtectArea extends FreedomService
 
             File oldFile = new File(legacyFile.getParent(), LEGACY_DATA_FILENAME + ".old");
             if (legacyFile.renameTo(oldFile))
-                FLog.info("Migration complete. Legacy file renamed to " + LEGACY_DATA_FILENAME + ".old");
+                FLog.info("Migration complete. Legacy file renamed to {}", oldFile.getName());
             else
-                FLog.warning("Migration complete but could not rename legacy file.");
+                FLog.warn("Migration complete but could not rename legacy file.");
 
         }
         catch (Exception ex)
         {
-            FLog.severe("Failed to migrate legacy protected areas data: " + ex.getMessage());
-            FLog.severe(ex);
+            FLog.error("Failed to migrate legacy protected areas data", ex);
         }
     }
 
@@ -336,19 +332,18 @@ public class ProtectArea extends FreedomService
                 }
                 catch (CantFindWorldException ex)
                 {
-                    FLog.warning(ex.getMessage());
+                    FLog.warn("Failed to find world", ex);
                 }
             }
         }
         catch (Exception ex)
         {
-            FLog.severe("Failed to load protected areas: " + ex.getMessage());
-            FLog.severe(ex);
+            FLog.error("Failed to load protected areas", ex);
         }
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         if (itemSweepTask != null)
         {
@@ -369,21 +364,20 @@ public class ProtectArea extends FreedomService
      */
     public void save()
     {
-        if (!usingSql || plugin.dm == null || !plugin.dm.isInitialized())
+        if (!usingSql || plugin.database() == null || !plugin.database().isInitialized())
         {
             writes.enqueue(writeJsonAsync());
             return;
         }
 
-        final ProtectedAreaRepository repo = plugin.dm.getProtectedAreaRepository();
+        final ProtectedAreaRepository repo = plugin.database().getProtectedAreaRepository();
         final List<ProtectedRegion> snapshot = new ArrayList<>(areas.values());
 
         writes.enqueue(Flux.fromIterable(snapshot)
                 .concatMap(region -> repo.save(region)
                         .onErrorResume(ex ->
                         {
-                            FLog.severe(String.format("Could not save protected area %s to SQL: %s",
-                                    region.getName(), ex.getMessage()));
+                            FLog.error("Could not save protected area {} to SQL", region.getName(), ex);
                             return Mono.empty();
                         }))
                 .then(writeJsonAsync()));
@@ -415,8 +409,7 @@ public class ProtectArea extends FreedomService
         }
         catch (IOException ex)
         {
-            FLog.severe("Failed to save protected areas: " + ex.getMessage());
-            FLog.severe(ex);
+            FLog.error("Failed to save protected areas", ex);
         }
     }
 
@@ -427,7 +420,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
             return;
 
         final Location location = event.getBlock().getLocation();
@@ -443,7 +436,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
             return;
 
         final Location location = event.getBlock().getLocation();
@@ -485,7 +478,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
             return;
 
         if (isInProtectedArea(event.getBlock().getLocation()))
@@ -500,7 +493,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
             return;
 
         if (isInProtectedArea(event.getBlock().getLocation()))
@@ -515,7 +508,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (player != null && plugin.al.isAdmin(player))
+        if (player != null && plugin.ranks().isAdmin(player))
             return;
 
         if (isInProtectedArea(event.getBlock().getLocation()))
@@ -543,7 +536,7 @@ public class ProtectArea extends FreedomService
         }
 
         final Player player = event.getPlayer();
-        if (player != null && plugin.al.isAdmin(player))
+        if (player != null && plugin.ranks().isAdmin(player))
         {
             return;
         }
@@ -632,7 +625,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (player != null && plugin.al.isAdmin(player))
+        if (player != null && plugin.ranks().isAdmin(player))
             return;
 
         if (isInProtectedArea(event.getEntity().getLocation()))
@@ -650,7 +643,7 @@ public class ProtectArea extends FreedomService
         if (remover instanceof Player)
         {
             Player player = (Player) remover;
-            if (plugin.al.isAdmin(player))
+            if (plugin.ranks().isAdmin(player))
                 return;
         }
 
@@ -669,7 +662,7 @@ public class ProtectArea extends FreedomService
         if (attacker instanceof Player)
         {
             Player player = (Player) attacker;
-            if (plugin.al.isAdmin(player))
+            if (plugin.ranks().isAdmin(player))
                 return;
         }
 
@@ -694,7 +687,7 @@ public class ProtectArea extends FreedomService
             return;
 
         final Player player = event.getPlayer();
-        if (plugin.al.isAdmin(player))
+        if (plugin.ranks().isAdmin(player))
             return;
 
         if (isInProtectedArea(event.getBlock().getLocation()))
@@ -810,7 +803,7 @@ public class ProtectArea extends FreedomService
         if (!ConfigEntry.PROTECTAREA_ENABLED.getBoolean() 
                 || !ConfigEntry.PROTECTAREA_BLOCK_ITEMS.getBoolean()
                 || (event.getEntity() instanceof Player player 
-                        && plugin.al.isAdmin(player)))
+                        && plugin.ranks().isAdmin(player)))
                     return;
 
         if (isInProtectedArea(event.getItem().getLocation()))
@@ -833,7 +826,7 @@ public class ProtectArea extends FreedomService
         if (!ConfigEntry.PROTECTAREA_ENABLED.getBoolean())
             return false;
 
-        if (player != null && plugin.al.isAdmin(player))
+        if (player != null && plugin.ranks().isAdmin(player))
             return false;
 
         return isInProtectedArea(location);

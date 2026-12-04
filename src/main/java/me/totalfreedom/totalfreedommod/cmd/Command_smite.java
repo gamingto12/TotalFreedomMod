@@ -1,20 +1,21 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
 import java.util.List;
 
 import org.bukkit.GameMode;
-import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Completer;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Greedy;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Completer;
+import me.totalfreedom.api.cmd.annotation.Greedy;
+import me.totalfreedom.api.cmd.annotation.Permission;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -46,7 +47,7 @@ public class Command_smite extends FCommand
         if (reason != null)
             FUtil.bcastMsg("  <yellow>Reason: <reason>", Placeholder.unparsed("reason", reason));
 
-        plugin().db.sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_SMITE_MESSAGE);
+        plugin().services().require(DiscordBridge.class).sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_SMITE_MESSAGE);
 
         // Deop
         player.setOp(false);
@@ -62,7 +63,7 @@ public class Command_smite extends FCommand
             
         // Kill
         player.setHealth(0.0);
-        plugin().dm.recordPunishment(player, sender, "SMITE", reason, null, "manual-smite");
+        plugin().database().recordPunishment(player, sender, "SMITE", reason, null, "manual-smite");
 
         if (reason != null) 
             msg(

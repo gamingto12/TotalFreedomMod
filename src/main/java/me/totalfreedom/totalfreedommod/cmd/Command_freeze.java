@@ -1,16 +1,19 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.freeze.Freezer;
+
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Callback;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Command;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Permission;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Resolve;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.Subcommand;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.Callback;
+import me.totalfreedom.api.cmd.annotation.Command;
+import me.totalfreedom.api.cmd.annotation.Permission;
+import me.totalfreedom.api.cmd.annotation.Resolve;
+import me.totalfreedom.api.cmd.annotation.Subcommand;
 
 @Command(name = "freeze", description = "Freeze players. Append \"on\" or \"off\" at the end to set a specific state.",
         usage = "/freeze <[on | off] | <player> [on | off]>", aliases = {"fr"})
@@ -21,7 +24,7 @@ public class Command_freeze extends FCommand
     @Callback
     public void toggleGlobalFreeze(CommandSender sender)
     {
-        setGlobalFreeze(sender, !plugin().fm.isGlobalFreeze());
+        setGlobalFreeze(sender, !plugin().services().require(Freezer.class).isGlobalFreeze());
     }
 
     @Callback
@@ -43,12 +46,12 @@ public class Command_freeze extends FCommand
         adminAction(sender, "<red><value:Enabling:Disabling> global player freeze",
                 Formatter.booleanChoice("value", value));
 
-        plugin().fm.setGlobalFreeze(value);
+        plugin().services().require(Freezer.class).setGlobalFreeze(value);
 
         if (value)
         {
             server().getOnlinePlayers().stream()
-                    .filter(player -> !plugin().al.isAdmin(player))
+                    .filter(player -> !plugin().ranks().isAdmin(player))
                     .forEach(player -> msg(player, "<red>You have been temporarily frozen due to rulebreakers. You will be unfrozen soon."));
         }
 
@@ -61,13 +64,13 @@ public class Command_freeze extends FCommand
     public void unfreezeAll(CommandSender sender)
     {
         adminAction(sender, "<red>Unfreezing all players");
-        plugin().fm.purge();
+        plugin().services().require(Freezer.class).purge();
     }
 
     @Callback
     public void togglePlayerFreeze(CommandSender sender, Player player)
     {
-        setFreezeForPlayer(sender, player, !plugin().pl.getPlayer(player).getFreezeData().isFrozen());
+        setFreezeForPlayer(sender, player, !plugin().players().getData(player).getFreezeData().isFrozen());
     }
 
     @Callback
@@ -76,7 +79,7 @@ public class Command_freeze extends FCommand
         if (value && isProtectedAdmin(sender, player))
             return;
 
-        plugin().pl.getPlayer(player).getFreezeData().setFrozen(value);
+        plugin().players().getData(player).getFreezeData().setFrozen(value);
 
         msg(sender, "<gray><player> has been <state>.",
                 Placeholder.unparsed("player", player.getName()),

@@ -11,7 +11,7 @@ import me.totalfreedom.totalfreedommod.util.FLog;
  * after the one before it, so a whole-list batch can never land behind a single-row update that
  * was requested later.
  * <p>
- * Shared by every SQL-primary/JSON-fallback domain: {@code AdminList}, {@code BanManager},
+ * Shared by every SQL-primary/JSON-fallback domain: {@code PlayerList}, {@code BanManager},
  * {@code PermbanList}, {@code StrikeList}, {@code RankManager}, {@code ProtectArea} and
  * {@code SavedFlags}.
  */
@@ -66,12 +66,12 @@ public final class PersistenceQueue
         catch (IllegalStateException ex)
         {
             // Reactor answers a blocking-read timeout with IllegalStateException.
-            FLog.warning(String.format("Gave up after %dms waiting for pending %s writes (%s); flushing anyway",
-                    timeoutMs, domain, ex.getMessage()));
+            FLog.warn("Gave up after {}ms waiting for pending {} writes ({}); flushing anyway",
+                    timeoutMs, domain, ex.getMessage());
         }
         catch (RuntimeException ex)
         {
-            FLog.warning(String.format("A queued %s write failed before shutdown: %s", domain, ex.getMessage()));
+            FLog.warn("A queued {} write failed before shutdown", domain, ex);
         }
     }
 

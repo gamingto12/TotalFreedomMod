@@ -11,8 +11,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.CommandMinecart;
 
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.admin.Admin;
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.rank.IRankRegistry;
+import me.totalfreedom.api.rank.RankRole;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.dispatch.RemoteDispatchContext;
 import me.totalfreedom.totalfreedommod.dispatch.RemoteDispatchSession;
@@ -41,7 +43,7 @@ import me.totalfreedom.totalfreedommod.dispatch.RemoteDispatchSession;
  * The registry reads the live rank map owned by {@link RankManager} rather than copying it, so a
  * reload is visible here immediately; {@link #reindex()} rebuilds the permission index to match.
  */
-public final class RankRegistry
+public final class RankRegistry implements IRankRegistry
 {
 
     /**
@@ -71,7 +73,7 @@ public final class RankRegistry
      */
     private static final List<String> CHANNEL_NODES = List.of("tfm.manage.ssh", "tfm.manage.discord", "tfm.manage.telnet");
 
-    private final TotalFreedomMod plugin;
+    private final FreedomAPI plugin;
 
     /**
      * The live rank map owned by {@link RankManager}, read but never mutated here.
@@ -88,7 +90,7 @@ public final class RankRegistry
 
     private final RankResolver<Player> playerResolver;
 
-    public RankRegistry(final TotalFreedomMod plugin, final Map<String, CustomRank> ranks)
+    public RankRegistry(final FreedomAPI plugin, final Map<String, CustomRank> ranks)
     {
         this.plugin = plugin;
         this.ranks = ranks;
@@ -269,7 +271,7 @@ public final class RankRegistry
         if (forSender(sender).map(rank -> satisfies(rank, permission)).orElse(false))
             return true;
 
-        return plugin.tm != null && plugin.tm.grants(sender, permission);
+        return plugin.titles() != null && plugin.titles().grants(sender, permission);
     }
 
     /**
@@ -317,7 +319,7 @@ public final class RankRegistry
             && !(dispatch.getChannel() == RemoteDispatchSession.Channel.SSH
                  && !ConfigEntry.SSH_INHERIT_RANK.getBoolean()))
         {
-            final Optional<CustomRank> identity = adminRank(plugin.al.getEntryByName(dispatch.getUsername()));
+            final Optional<CustomRank> identity = adminRank(plugin.players().getStaffByName(dispatch.getUsername()));
             if (identity.isPresent())
                 return identity;
         }
@@ -331,7 +333,7 @@ public final class RankRegistry
 
     private Optional<CustomRank> resolveAdminByName(final CommandSender sender)
     {
-        return adminRank(plugin.al.getEntryByName(sender.getName()));
+        return adminRank(plugin.players().getStaffByName(sender.getName()));
     }
 
     private Optional<CustomRank> resolveBoundSender(final CommandSender sender)
@@ -341,10 +343,10 @@ public final class RankRegistry
 
     private Optional<CustomRank> resolvePlayer(final Player player)
     {
-        if (plugin.al.isAdminImpostor(player))
+        if (plugin.players().isImpostor(player))
             return byRole(RankRole.IMPOSTOR);
 
-        final Optional<CustomRank> assigned = adminRank(plugin.al.getAdmin(player));
+        final Optional<CustomRank> assigned = adminRank(plugin.players().getVerifiedStaff(player));
         if (assigned.isPresent())
             return assigned;
 
@@ -354,14 +356,12 @@ public final class RankRegistry
     /**
      * An active admin's rank, or empty when the profile is missing or deactivated.
      */
-    private Optional<CustomRank> adminRank(final Admin admin)
+    private Optional<CustomRank> adminRank(final Optional<PlayerData> staff)
     {
-        if (admin == null || !admin.isActive())
-            return Optional.empty();
-
-        final Optional<CustomRank> held = byId(admin.getRankId());
-
-        return held.isPresent() ? held : byRole(RankRole.ADMIN_DEFAULT);
+        return staff.filter(PlayerData::isActiveStaff)
+                    .flatMap(data -> data.getRankId()
+                                         .flatMap(this::byId)
+                                         .or(() -> byRole(RankRole.ADMIN_DEFAULT)));
     }
 
     /**
@@ -369,9 +369,9 @@ public final class RankRegistry
      */
     private Optional<CustomRank> boundRank(final String senderName)
     {
-        return plugin.csr == null
+        return plugin.consoleSenders() == null
                 ? Optional.empty()
-                : byId(plugin.csr.getRankIdForSender(senderName));
+                : byId(plugin.consoleSenders().getRankIdForSender(senderName));
     }
 
 }

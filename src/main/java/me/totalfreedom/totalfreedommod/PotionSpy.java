@@ -1,5 +1,9 @@
 package me.totalfreedom.totalfreedommod;
 
+import me.totalfreedom.totalfreedommod.bridge.EssentialsBridge;
+
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -26,19 +30,19 @@ public class PotionSpy extends FreedomService
 
     private Map<Player, Pair<Integer, Long>> offenders = null;
 
-    public PotionSpy(TotalFreedomMod plugin)
+    public PotionSpy(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         this.offenders = new HashMap<>();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         this.offenders = null;
     }
@@ -62,7 +66,7 @@ public class PotionSpy extends FreedomService
         if (!(source instanceof final Player thrower))
             return;
         
-        final boolean throwerIsAdmin = plugin.al.isAdmin(thrower);
+        final boolean throwerIsAdmin = plugin.ranks().isAdmin(thrower);
 
         // Grab old data about the offender, if it exists
         final Pair<Integer, Long> offenderData = offenders.getOrDefault(thrower, Pair.of(0, System.currentTimeMillis()));
@@ -81,9 +85,9 @@ public class PotionSpy extends FreedomService
 
         // Only current admins may receive spy output, so a removed admin whose stored mode is still
         // on stops seeing it.
-        plugin.al.getOnlineAdmins().stream()
+        plugin.players().getOnlineStaff().stream()
                 .filter(player -> {
-                    final PlayerData data = plugin.pl.getData(player);
+                    final PlayerData data = plugin.players().getData(player);
                     return data != null && data.getPotionSpyMode().shows(throwerIsAdmin);
                 })
                 .forEach(player ->
@@ -96,7 +100,7 @@ public class PotionSpy extends FreedomService
                                                 : Component.text(" has thrown ")
                                                 .append(Component.text(String.valueOf(amount)))
                                                 .append(Component.text(" potions")))
-                                        .append(plugin.esb.isEssentialsEnabled()
+                                        .append(plugin.bridges().require(EssentialsBridge.class).isEssentialsEnabled()
                                                 ? Component.text(" (")
                                                 .append(Component.text("click to teleport")
                                                         .clickEvent(ClickEvent.runCommand(String.format(

@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.world.IWorldManager;
+
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -19,9 +22,10 @@ import org.bukkit.event.weather.WeatherChangeEvent;
 
 import net.kyori.adventure.text.format.NamedTextColor;
 
+import me.totalfreedom.api.world.WorldWeather;
 import me.totalfreedom.totalfreedommod.FreedomService;
 import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.player.FPlayer;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 import static me.totalfreedom.totalfreedommod.util.FUtil.playerMsg;
 
@@ -34,11 +38,11 @@ import static me.totalfreedom.totalfreedommod.util.FUtil.playerMsg;
  * flag for any of them, flatlands and an admin world included. Wanting one gone means deleting or
  * renaming its {@code worlds/<name>.json}, not flipping a switch.
  */
-public class WorldManager extends FreedomService
+public class WorldManager extends FreedomService implements IWorldManager
 {
     private final Map<String, CustomWorld> managed = new HashMap<>();
 
-    public WorldManager(TotalFreedomMod plugin)
+    public WorldManager(FreedomAPI plugin)
     {
         super(plugin);
     }
@@ -46,13 +50,13 @@ public class WorldManager extends FreedomService
     /** The {@link CustomWorld} wrapper for a world name, creating and caching one on first use. */
     public CustomWorld get(String worldName)
     {
-        return managed.computeIfAbsent(worldName, name -> new CustomWorld(plugin, name));
+        return managed.computeIfAbsent(worldName, name -> new CustomWorld((TotalFreedomMod) plugin, name));
     }
 
     /** Every world name worth suggesting for a world-targeting command: every managed profile, plus every world currently loaded. */
     public List<String> worldNames()
     {
-        final TreeSet<String> names = new TreeSet<>(plugin.gs.available());
+        final TreeSet<String> names = new TreeSet<>(plugin.generation().available());
         Bukkit.getWorlds().forEach(world -> names.add(world.getName()));
         return new ArrayList<>(names);
     }
@@ -68,13 +72,13 @@ public class WorldManager extends FreedomService
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         Bukkit.getScheduler().runTask(plugin, () ->
         {
             // Every world with a profile on disk is a world this server runs; there is no separate
             // enable flag. Deleting or renaming worlds/<name>.json is what turns one off.
-            plugin.gs.available().forEach(name ->
+            plugin.generation().available().forEach(name ->
             {
                 final World world = get(name).getWorld();
 
@@ -92,11 +96,11 @@ public class WorldManager extends FreedomService
     /** Whether {@code worldName}'s own profile turns its weather off. False for a world with no profile. */
     private boolean isWeatherDisabled(final String worldName)
     {
-        return plugin.gs.profile(worldName).map(profile -> profile.world().weatherDisabled()).orElse(false);
+        return plugin.generation().profile(worldName).map(profile -> profile.world().weatherDisabled()).orElse(false);
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         managed.values().forEach(customWorld ->
         {
@@ -109,22 +113,11 @@ public class WorldManager extends FreedomService
     public void onPlayerTeleport(PlayerTeleportEvent event)
     {
         final Player player = event.getPlayer();
-        final FPlayer fPlayer = plugin.pl.getPlayer(player);
+        final PlayerData playerData = plugin.players().getData(player);
 
-        if (!plugin.al.isAdmin(player) && fPlayer.getFreezeData().isFrozen())
+        if (!plugin.ranks().isAdmin(player) && playerData.getFreezeData().isFrozen())
         {
             return; // Don't process managed-world access validation
-        }
-
-        validateDestination(event);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onPlayerMove(PlayerMoveEvent event)
-    {
-        if (!event.hasChangedPosition())
-        {
-            return;
         }
 
         validateDestination(event);
@@ -139,7 +132,7 @@ public class WorldManager extends FreedomService
     private void validateDestination(final PlayerMoveEvent event)
     {
         final World destination = event.getTo().getWorld();
-        if (destination == null || !plugin.gs.available().contains(destination.getName()))
+        if (destination == null || !plugin.generation().available().contains(destination.getName()))
         {
             return;
         }
@@ -159,6 +152,7 @@ public class WorldManager extends FreedomService
         }
         catch (Exception ex)
         {
+            return; // The AdminWorld's own gate decides its weather.
         }
 
         if (isWeatherDisabled(event.getWorld().getName()) && event.toThunderState())
@@ -185,6 +179,7 @@ public class WorldManager extends FreedomService
         }
         catch (Exception ex)
         {
+            return; // The AdminWorld's own gate decides its weather.
         }
 
         if (isWeatherDisabled(event.getWorld().getName()) && event.toWeatherState())
@@ -212,7 +207,7 @@ public class WorldManager extends FreedomService
             return;
         }
 
-        if (plugin.gs.available().contains(targetWorld))
+        if (plugin.generation().available().contains(targetWorld))
         {
             final CustomWorld customWorld = get(targetWorld);
 
@@ -239,5 +234,4 @@ public class WorldManager extends FreedomService
 
         playerMsg(player, "World " + targetWorld + " not found.", NamedTextColor.GRAY);
     }
-
 }

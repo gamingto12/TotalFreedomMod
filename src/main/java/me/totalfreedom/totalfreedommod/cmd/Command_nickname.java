@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -16,11 +15,14 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.PluginProvider;
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.PluginProvider;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.rank.CustomRank;
-import me.totalfreedom.totalfreedommod.rank.RankManager;
+import me.totalfreedom.api.rank.IRankManager;
+import me.totalfreedom.api.rank.IRankRegistry;
 import me.totalfreedom.totalfreedommod.rank.RankRegistry;
 import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import me.totalfreedom.totalfreedommod.util.FUtil;
@@ -99,7 +101,7 @@ public class Command_nickname extends FCommand
             return;
         }
 
-        final PlayerData data = plugin().pl.getData(player);
+        final PlayerData data = plugin().players().getData(player);
 
         // Plaintext match to own username with no styling is equivalent to no nickname.
         if (plainNickname.equalsIgnoreCase(player.getName()) && !AdventureUtil.hasVisualStyle(colorizedNickname))
@@ -176,7 +178,7 @@ public class Command_nickname extends FCommand
 
         final long count = server().getOnlinePlayers()
                 .stream()
-                .map(p -> plugin().pl.getData(p))
+                .map(p -> plugin().players().getData(p))
                 .filter(d -> d.getNickname() != null)
                 .reduce(0L, (total, d) ->
                     {
@@ -195,7 +197,7 @@ public class Command_nickname extends FCommand
         adminAction(sender, "<aqua>Cleaning all nicknames");
 
         final long count = server().getOnlinePlayers().stream()
-            .map(p -> plugin().pl.getData(p))
+            .map(p -> plugin().players().getData(p))
             .filter(data -> data.getNickname() != null && data.hasCustomNickname())
             .filter(data ->
             {
@@ -237,7 +239,7 @@ public class Command_nickname extends FCommand
 
     private void clearNickname(Player player)
     {
-        plugin().pl
+        plugin().players()
                 .getData(player)
                 .setNickname(null);
     }
@@ -264,8 +266,8 @@ public class Command_nickname extends FCommand
     {
         final List<String> terms = new ArrayList<>(FORBIDDEN_WORDS);
 
-        final RankManager rankManager = PluginProvider.get().rm;
-        final RankRegistry registry = rankManager.getRegistry();
+        final IRankManager rankManager = PluginProvider.get().ranks();
+        final IRankRegistry registry = rankManager.getRegistry();
 
         rankManager.getCustomRanksSorted()
                    .stream()

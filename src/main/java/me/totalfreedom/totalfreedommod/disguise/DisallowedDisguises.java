@@ -1,20 +1,21 @@
 package me.totalfreedom.totalfreedommod.disguise;
 
+import me.totalfreedom.api.FreedomAPI;
+
 import java.util.*;
+
+import me.totalfreedom.totalfreedommod.FreedomService;
+import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.totalfreedommod.util.FLog;
+import me.totalfreedom.totalfreedommod.util.FUtil;
+
+import net.kyori.adventure.text.format.NamedTextColor;
 
 import org.bukkit.command.Command;
 import org.bukkit.entity.EntityType;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-
-import net.kyori.adventure.text.format.NamedTextColor;
-
-import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.util.FLog;
-import me.totalfreedom.totalfreedommod.util.FUtil;
 
 /**
  * Manages forbidden disguise types and global disguise state.
@@ -47,19 +48,19 @@ public class DisallowedDisguises extends FreedomService
     private boolean disabled = false;
     private int maxTablistNameLength = DEFAULT_MAX_TABLIST_NAME_LENGTH;
 
-    public DisallowedDisguises(TotalFreedomMod plugin)
+    public DisallowedDisguises(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         loadForbiddenDisguises();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         forbiddenDisguiseTypes.clear();
     }
@@ -104,7 +105,7 @@ public class DisallowedDisguises extends FreedomService
                       .forEach(forbiddenOptions::add);
         }
 
-        FLog.info("Loaded " + forbiddenDisguiseTypes.size() + " forbidden disguise types.");
+        FLog.info("Loaded {} forbidden disguise types.", forbiddenDisguiseTypes.size());
     }
 
     /**
@@ -191,7 +192,7 @@ public class DisallowedDisguises extends FreedomService
         if (parts.length < 2 || !isModifyCommand(parts[0]))
             return;
 
-        if (plugin.al.isAdmin(event.getPlayer()))
+        if (plugin.ranks().isAdmin(event.getPlayer()))
             return;
 
         final String forbidden = Arrays.stream(parts, 1, parts.length)
@@ -204,8 +205,8 @@ public class DisallowedDisguises extends FreedomService
 
         event.setCancelled(true);
         FUtil.playerMsg(event.getPlayer(), String.format("'%s' may not be used on a disguise.", forbidden), NamedTextColor.RED);
-        FLog.info(String.format("Blocked disguise modification '%s' from %s: %s",
-                forbidden, event.getPlayer().getName(), event.getMessage()));
+        FLog.info("Blocked disguise modification '{}' from {}: {}",
+                forbidden, event.getPlayer().getName(), event.getMessage());
     }
 
     /**

@@ -1,5 +1,7 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+
 import java.util.List;
 
 import org.bukkit.command.CommandSender;
@@ -7,7 +9,8 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 
 
@@ -43,12 +46,12 @@ public class Command_kick extends FCommand
                     Placeholder.unparsed("player", player.getName()),
                     MessageUtils.parsed("reason", reason != null ? reason : ""));
 
-            plugin().db.sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_KICK_MESSAGE);
+            plugin().services().require(DiscordBridge.class).sendActionMessage(sender.getName(), player.getName(), reason, ConfigEntry.DISCORD_PLAYER_KICK_MESSAGE);
         }
 
         kickPlayer(player, kickMessage,
                 Placeholder.unparsed("sender", sender.getName()),
                 MessageUtils.parsed("reason", reason != null ? reason : ""));
-        plugin().dm.recordPunishment(player, sender, "KICK", reason, null, "manual-kick");
+        plugin().database().recordPunishment(player, sender, "KICK", reason, null, "manual-kick");
     }
 }

@@ -1,5 +1,6 @@
 package me.totalfreedom.totalfreedommod.sql;
 
+import java.io.File;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,9 +12,11 @@ import org.bukkit.entity.Player;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.api.sql.DatabaseType;
+import me.totalfreedom.api.sql.IFreedomDatabase;
 import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.TotalFreedomMod;
-import me.totalfreedom.totalfreedommod.sql.SQLProperties.DatabaseType;
+import me.totalfreedom.totalfreedommod.banning.PunishmentPoints;
 import me.totalfreedom.totalfreedommod.sql.adapter.*;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FTask;
@@ -26,12 +29,13 @@ import me.totalfreedom.totalfreedommod.util.FTask;
  * It initializes the appropriate database adapter based on configuration and
  * provides repository access for Admin, Ban, and Permban data.
  */
-public class FreedomDatabase extends FreedomService
+public class FreedomDatabase extends FreedomService implements IFreedomDatabase
 {
     private ConnectionHandler connectionHandler;
     private StatementHandler statementHandler;
     private DatabaseAdapter adapter;
     private volatile boolean initialized = false;
+    private volatile boolean punishmentHistorySqlReady = false;
 
     /**
      * Callbacks waiting on the database, and whether they have already been drained. Both are
@@ -41,19 +45,26 @@ public class FreedomDatabase extends FreedomService
     private final List<Runnable> readyCallbacks = new ArrayList<>();
     private boolean readyFired = false;
 
-    public FreedomDatabase(TotalFreedomMod plugin)
+    /**
+     * Held while one punishment is recorded and its points checked, see
+     * {@link #recordPunishmentAsync(PunishmentHistoryEntry)}.
+     */
+    private final Object punishmentLock = new Object();
+    private PunishJsonFallback fallbackPunishmentHistoryRepository;
+
+    public FreedomDatabase(FreedomAPI plugin)
     {
         super(plugin);
     }
 
     @Override
-    protected void onStart()
+    public void onStart()
     {
         initializeAsync();
     }
 
     @Override
-    protected void onStop()
+    public void onStop()
     {
         shutdown();
     }
@@ -68,7 +79,7 @@ public class FreedomDatabase extends FreedomService
     {
         if (initialized)
         {
-            FLog.warning("DatabaseManager already initialized");
+            FLog.warn("DatabaseManager already initialized");
             return;
         }
 
@@ -91,16 +102,23 @@ public class FreedomDatabase extends FreedomService
             {
                 adapter = built;
                 initialized = true;
-                FLog.info(String.format("Database initialized successfully (%s)", dbType.getName()));
+                FLog.info("Database initialized successfully ({})", dbType.getName());
             })
             // Migrations have to finish before any domain reads SQL, so they ride this
             // chain rather than registering as another ready callback.
             .then(Mono.defer(() -> new YamlMigrationService(plugin, this).runMigrations()))
+            .then(Mono.fromCallable(() ->
+            {
+                synchronized (punishmentLock)
+                {
+                    migratePunishmentHistory();
+                    punishmentHistorySqlReady = true;
+                }
+                return true;
+            }))
             .subscribe(
                     ignored -> {},
-                    ex -> FLog.severe(String.format(
-                            "Failed to initialize database, every domain stays on its JSON fallback: %s",
-                            ex.getMessage())),
+                    ex -> FLog.error("Failed to initialize database, every domain stays on its JSON fallback", ex),
                     () -> sync("FreedomDatabase/ready", this::fireReady));
     }
 
@@ -134,7 +152,7 @@ public class FreedomDatabase extends FreedomService
                         result -> sync(label, () -> apply.accept(result)),
                         ex ->
                         {
-                            FLog.warning(String.format("%s failed: %s", label, ex.getMessage()));
+                            FLog.warn("{} failed", label, ex);
                             sync(label, onFailure);
                         });
     }
@@ -196,6 +214,8 @@ public class FreedomDatabase extends FreedomService
         }
 
         initialized = false;
+        punishmentHistorySqlReady = false;
+        fallbackPunishmentHistoryRepository = null;
 
         // Cleared so a tfm reload queues the domains' swap callbacks again instead of running them immediately against a pool that is still being rebuilt. 
         readyFired = false;
@@ -237,18 +257,6 @@ public class FreedomDatabase extends FreedomService
     }
 
     /**
-     * Get the admin repository.
-     */
-    public AdminRepository getAdminRepository()
-    {
-        if (adapter == null)
-        {
-            throw new IllegalStateException("Database not initialized");
-        }
-        return adapter.getAdminRepository();
-    }
-
-    /**
      * Get the ban repository.
      */
     public BanRepository getBanRepository()
@@ -279,15 +287,6 @@ public class FreedomDatabase extends FreedomService
             throw new IllegalStateException("Database not initialized");
         }
         return adapter.getStrikeRepository();
-    }
-
-    public DiscordLinkRepository getDiscordLinkRepository()
-    {
-        if (adapter == null)
-        {
-            throw new IllegalStateException("Database not initialized");
-        }
-        return adapter.getDiscordLinkRepository();
     }
 
     public RankRepository getRankRepository()
@@ -346,11 +345,21 @@ public class FreedomDatabase extends FreedomService
 
     public PunishmentHistoryRepository getPunishmentHistoryRepository()
     {
-        if (adapter == null)
+        if (adapter == null || !punishmentHistorySqlReady)
         {
-            throw new IllegalStateException("Database not initialized");
+            return fallbackPunishmentHistoryRepository();
         }
         return adapter.getPunishmentHistoryRepository();
+    }
+
+    private PunishJsonFallback fallbackPunishmentHistoryRepository()
+    {
+        if (fallbackPunishmentHistoryRepository == null)
+        {
+            fallbackPunishmentHistoryRepository =
+                    new PunishJsonFallback(new File(plugin.getDataFolder(), "punishment-history.json"));
+        }
+        return fallbackPunishmentHistoryRepository;
     }
 
     public void recordPunishment(Player target, CommandSender actor, String type, String reason, Long expiryAt, String source)
@@ -374,28 +383,51 @@ public class FreedomDatabase extends FreedomService
                 System.currentTimeMillis(),
                 expiryAt,
                 source,
-                ips));
+                ips,
+                null,
+                null));
     }
 
+    /**
+     * Records off the main thread. A punishment issued by name against someone offline (a
+     * {@code /banname}, or {@code /ban} on a player who already left) has no UUID yet, so it's
+     * looked up from their stored record here, where the lookup can't stall the server; without
+     * one it would never count toward points.
+     * <p>
+     * Recording and the points check run one entry at a time, so two punishments landing together
+     * each see the total as it was right after their own entry, and the review alert goes out once.
+     */
     public void recordPunishmentAsync(PunishmentHistoryEntry entry)
     {
-        if (!initialized)
-        {
-            FLog.warning("Punishment history was not recorded because the SQL database is unavailable.");
-            return;
-        }
-
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () ->
         {
-            try
+            synchronized (punishmentLock)
             {
-                getPunishmentHistoryRepository().recordPunishment(entry);
-            }
-            catch (SQLException | IllegalStateException ex)
-            {
-                FLog.warning("Failed to record punishment history: " + ex.getMessage());
+                try
+                {
+                    final PunishmentHistoryRepository repo = getPunishmentHistoryRepository();
+                    final PunishmentHistoryEntry resolved = withKnownTarget(entry);
+                    repo.recordPunishment(resolved);
+                    PunishmentPoints.checkThreshold(plugin, repo, resolved);
+                }
+                catch (SQLException | IllegalStateException ex)
+                {
+                    FLog.warn("Failed to record punishment history", ex);
+                }
             }
         });
+    }
+
+    /**
+     * Get the per-player economy balance repository.
+     */
+    public EconomyRepository getEconomyRepository()
+    {
+        if (adapter == null)
+        {
+            throw new IllegalStateException("Database not initialized");
+        }
+        return adapter.getEconomyRepository();
     }
 
     /**
@@ -428,5 +460,32 @@ public class FreedomDatabase extends FreedomService
         readyFired = true;
         readyCallbacks.forEach(callback -> FTask.run("FreedomDatabase/readyCallback", callback));
         readyCallbacks.clear();
+    }
+
+    private void migratePunishmentHistory() throws SQLException
+    {
+        final PunishJsonFallback fallback = fallbackPunishmentHistoryRepository();
+        final PunishmentHistoryRepository sqlRepository = adapter.getPunishmentHistoryRepository();
+        final int migratedCount = fallback.migrateTo(sqlRepository);
+        if (migratedCount > 0)
+        {
+            FLog.info("Migrated {} punishment history entries from JSON to SQL", migratedCount);
+        }
+    }
+
+    /**
+     * {@code entry} with the UUID of whoever last joined under its target name, when it came
+     * without one. Left as it is when the name was never seen.
+     */
+    private PunishmentHistoryEntry withKnownTarget(PunishmentHistoryEntry entry) throws SQLException
+    {
+        if (entry.targetUuid() != null || entry.targetName() == null || !punishmentHistorySqlReady)
+        {
+            return entry;
+        }
+
+        return getPlayerRepository().findByUsername(entry.targetName())
+                                    .map(data -> entry.withTargetUuid(data.getUuid().toString()))
+                                    .orElse(entry);
     }
 }

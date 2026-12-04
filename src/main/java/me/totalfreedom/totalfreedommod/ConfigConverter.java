@@ -11,19 +11,20 @@ import java.util.Map;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
-import me.totalfreedom.totalfreedommod.admin.Admin;
-import me.totalfreedom.totalfreedommod.admin.AdminList;
 import me.totalfreedom.totalfreedommod.banning.PermBan;
 import me.totalfreedom.totalfreedommod.banning.PermbanList;
 import me.totalfreedom.totalfreedommod.framework.PluginComponent;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.rank.CustomRank;
-import me.totalfreedom.totalfreedommod.rank.RankRole;
+import me.totalfreedom.totalfreedommod.rank.RankManager;
+import me.totalfreedom.api.rank.RankRole;
 import me.totalfreedom.totalfreedommod.util.FLog;
+import me.totalfreedom.totalfreedommod.util.FUtil;
 import me.totalfreedom.totalfreedommod.util.JsonUtil;
 
-import com.google.common.collect.Lists;
 import com.google.common.io.Files;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 
 public class ConfigConverter extends PluginComponent<TotalFreedomMod>
@@ -50,32 +51,31 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
 
         boolean convert = false;
         if (!versionFile.exists() && data.listFiles().length > 0)
-        {
             convert = true;
-        }
 
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(versionFile);
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(
+                versionFile);
         if (!versionFile.exists())
-        {
             try
             {
                 versionFile.getParentFile().mkdirs();
-                versionFile.createNewFile();
+                if (!versionFile.createNewFile())
+                    throw new IOException("Could not create file " + versionFile.getName());
             }
             catch (IOException ex)
             {
-                // Ignore
+                FLog.error(
+                        "File error. %s could not be created, so this config conversion is aborted. \n%s",
+                        versionFile.getName(), ex.getMessage());
+                return;
             }
-        }
 
         if (config.getInt("version", -1) < CURRENT_CONFIG_VERSION)
-        {
             convert = true;
-        }
 
         if (convert)
         {
-            FLog.warning("Converting old configs to new format...");
+            FLog.warn("Converting old configs to new format...");
 
             File backup = new File(data, "backup_old_format");
             backup.mkdirs();
@@ -83,9 +83,7 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
             for (File file : data.listFiles())
             {
                 if (file.equals(backup) || file.equals(versionFile))
-                {
                     continue;
-                }
 
                 try
                 {
@@ -93,8 +91,7 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
                 }
                 catch (IOException ex)
                 {
-                    FLog.severe("Could not backup file: " + file.getName());
-                    FLog.severe(ex);
+                    FLog.error("Could not backup file: {}", file.getName(), ex);
                 }
             }
 
@@ -113,8 +110,7 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
             }
             catch (IOException ex)
             {
-                FLog.severe("Could not save version.yml");
-                FLog.severe(ex);
+                FLog.error("Could not save version.yml", ex);
             }
         }
     }
@@ -126,9 +122,7 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
     {
         File ranksFile = new File(plugin.getDataFolder(), "ranks.yml");
         if (!ranksFile.exists())
-        {
             return;
-        }
 
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(ranksFile);
         boolean changed = false;
@@ -137,9 +131,7 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
         {
             ConfigurationSection section = yaml.getConfigurationSection(key);
             if (section == null)
-            {
                 continue;
-            }
             if (section.contains("console_variant"))
             {
                 section.set("console_variant", null);
@@ -159,19 +151,17 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
         }
 
         if (!changed)
-        {
             return;
-        }
 
         try
         {
             yaml.save(ranksFile);
-            FLog.info("Stripped deprecated console variant fields from ranks.yml.");
+            FLog.info(
+                    "Stripped deprecated console variant fields from ranks.yml.");
         }
         catch (IOException ex)
         {
-            FLog.severe("Could not save migrated ranks.yml");
-            FLog.severe(ex);
+            FLog.error("Could not save migrated ranks.yml", ex);
         }
     }
 
@@ -185,25 +175,25 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
      */
     public void convertAdminConsoleRanks()
     {
-        if (plugin.al == null)
-        {
+        final String senior = seniorRankId();
+        if (plugin.players() == null || senior == null)
             return;
-        }
 
-        final long migrated = plugin.al.getAllAdmins().values()
-                .stream()
-                .filter(admin -> admin.getRankId() != null)
-                .filter(admin -> admin.getRankId().endsWith(CONSOLE_RANK_SUFFIX))
-                .peek(admin -> FLog.info(String.format("Remapped admin '%s' from retired rank '%s' to '%s'.",
-                        admin.getName(), admin.getRankId(), seniorRankId())))
-                .peek(admin -> admin.setRankId(seniorRankId()))
-                .count();
+        final List<PlayerData> remapped = plugin.players().getStaff()
+                                                .stream()
+                                                .filter(admin -> admin.getRankId().filter(id -> id.endsWith(CONSOLE_RANK_SUFFIX)).isPresent())
+                                                .toList();
 
-        if (migrated > 0)
+        remapped.forEach(admin ->
         {
-            plugin.al.saveAsync();
-            FLog.info(String.format("Remapped %d admin(s) from retired console ranks.", migrated));
-        }
+            FLog.info("Remapped admin '{}' from retired rank '{}' to '{}'.",
+                    admin.getUsername(), admin.getRankId().orElseThrow(), senior);
+            admin.setRankId(senior);
+            plugin.players().saveData(admin);
+        });
+
+        if (!remapped.isEmpty())
+            FLog.info("Remapped {} admin(s) from retired console ranks.", remapped.size());
     }
 
     /**
@@ -218,48 +208,34 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
      */
     public void convertCosmeticRankHolders()
     {
-        if (plugin.al == null || plugin.rm == null || plugin.tm == null || plugin.pl == null)
-        {
+        if (plugin.ranks() == null || plugin.titles() == null || plugin.players() == null)
             return;
-        }
 
         final String senior = seniorRankId();
         if (senior == null)
-        {
             return;
-        }
 
-        final long migrated = plugin.al.getAllAdmins().values()
-                .stream()
-                .filter(admin -> admin.getRankId() != null)
-                .filter(admin -> plugin.rm.getCustomRank(admin.getRankId()) == null)
-                .filter(admin -> plugin.tm.hasTitle(admin.getRankId()))
-                .peek(admin -> grantTitleOffline(admin.getName(), admin.getRankId()))
-                .peek(admin -> FLog.info(String.format(
-                        "Moved admin '%s' from retired rank '%s' to the '%s' title, rank '%s'.",
-                        admin.getName(), admin.getRankId(), admin.getRankId(), senior)))
-                .peek(admin -> admin.setRankId(senior))
-                .count();
+        final List<PlayerData> converted = plugin.players().getStaff()
+                                                 .stream()
+                                                 .filter(admin -> admin.getRankId()
+                                                                       .filter(id -> plugin.ranks().getCustomRank(id) == null)
+                                                                       .filter(plugin.titles()::hasTitle)
+                                                                       .isPresent())
+                                                 .toList();
 
-        if (migrated > 0)
+        // The staff record is the player's own record now, so the title goes straight onto it.
+        converted.forEach(admin ->
         {
-            plugin.al.saveAsync();
-            FLog.info(String.format("Converted %d admin(s) from cosmetic ranks to titles.", migrated));
-        }
-    }
+            final String retired = admin.getRankId().orElseThrow();
+            FLog.info("Moved admin '{}' from retired rank '{}' to the '{}' title, rank '{}'.",
+                    admin.getUsername(), retired, retired, senior);
+            admin.addTitle(retired);
+            admin.setRankId(senior);
+            plugin.players().saveData(admin);
+        });
 
-    /**
-     * Records a title against a player profile without needing them online, since a migration runs
-     * at startup when nobody is.
-     */
-    private void grantTitleOffline(final String username, final String titleId)
-    {
-        final PlayerData data = plugin.pl.getData(username);
-
-        if (data != null && data.addTitle(titleId))
-        {
-            plugin.pl.saveData(data);
-        }
+        if (!converted.isEmpty())
+            FLog.info("Converted {} admin(s) from cosmetic ranks to titles.", converted.size());
     }
 
     /**
@@ -269,12 +245,12 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
      */
     private String seniorRankId()
     {
-        return plugin.rm == null
+        return plugin.ranks() == null
                 ? null
-                : plugin.rm.getRegistry()
-                           .requiredFor(AdminList.SENIOR_STATUS_NODE)
-                           .map(CustomRank::getId)
-                           .orElseGet(this::adminDefaultRankId);
+                : plugin.ranks().getRegistry()
+                        .requiredFor(RankManager.SENIOR_STATUS_NODE)
+                        .map(CustomRank::getId)
+                        .orElseGet(this::adminDefaultRankId);
     }
 
     /**
@@ -282,19 +258,19 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
      */
     private String adminDefaultRankId()
     {
-        return plugin.rm == null
+        return plugin.ranks() == null
                 ? null
-                : plugin.rm.getRegistry()
-                           .byRole(RankRole.ADMIN_DEFAULT)
-                           .map(CustomRank::getId)
-                           .orElse(null);
+                : plugin.ranks().getRegistry()
+                        .byRole(RankRole.ADMIN_DEFAULT)
+                        .map(CustomRank::getId)
+                        .orElse(null);
     }
 
     private void convertSuperadmins(File oldFile)
     {
         if (!oldFile.exists() || !oldFile.isFile())
         {
-            FLog.warning("No old superadmin list found!");
+            FLog.warn("No old superadmin list found!");
             return;
         }
 
@@ -303,65 +279,62 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
         ConfigurationSection admins = oldYaml.getConfigurationSection("admins");
         if (admins == null)
         {
-            FLog.warning("No admin section in superadmin list!");
+            FLog.warn("No admin section in superadmin list!");
             return;
         }
 
-        List<Admin> conversions = Lists.newArrayList();
+        // Written in the shape the retired admin list used, so the player list's import of
+        // admins.json moves these onto player records like any other.
+        final JsonObject converted = new JsonObject();
         for (String uuid : admins.getKeys(false))
         {
             ConfigurationSection asec = admins.getConfigurationSection(uuid);
             if (asec == null)
             {
-                FLog.warning("Invalid superadmin format for admin: " + uuid);
+                FLog.warn("Invalid superadmin format for admin {}", uuid);
                 continue;
             }
 
-            String username = asec.getString("last_login_name");
-            final String rankId = asec.getBoolean("is_senior_admin")
-                    ? seniorRankId()
-                    : adminDefaultRankId();
-            List<String> ips = asec.getStringList("ips");
-            String loginMessage = asec.getString("custom_login_message");
-            boolean active = asec.getBoolean("is_activated");
+            final String username = asec.getString("last_login_name");
+            if (username == null)
+                continue;
 
-            Admin admin = new Admin(username);
-            admin.setName(username);
-            admin.setRankId(rankId);
-            admin.addIps(ips);
-            admin.setLoginMessage(loginMessage);
-            admin.setActive(active);
-            admin.setLastLogin(new Date());
-            conversions.add(admin);
+            final JsonObject admin = new JsonObject();
+            admin.addProperty("uuid", uuid);
+            admin.addProperty("name", username);
+            admin.addProperty("rankId", asec.getBoolean("is_senior_admin") ? seniorRankId() : adminDefaultRankId());
+            admin.addProperty("active", asec.getBoolean("is_activated"));
+            admin.addProperty("loginMessage", asec.getString("custom_login_message"));
+            admin.addProperty("lastLogin", FUtil.dateToString(new Date()));
+            final JsonArray ips = new JsonArray();
+            asec.getStringList("ips").forEach(ips::add);
+            admin.add("ips", ips);
+            converted.add(username.toLowerCase(), admin);
         }
 
-        File newJsonFile = new File(plugin.getDataFolder(), AdminList.CONFIG_FILENAME);
-        Map<String, Admin> converted = new HashMap<>();
-        for (Admin admin : conversions)
-        {
-            converted.put(admin.getName().toLowerCase(), admin);
-        }
+        File newJsonFile = new File(plugin.getDataFolder(), "admins.json");
         try (FileWriter writer = new FileWriter(newJsonFile))
         {
-            JsonUtil.GSON.toJson(converted, new TypeToken<Map<String, Admin>>() {}.getType(), writer);
+            JsonUtil.GSON.toJson(converted, writer);
         }
         catch (IOException ex)
         {
-            FLog.severe("Could not save converted admin list");
+            FLog.error("Could not save converted admin list", ex);
         }
 
-        FLog.info("Converted " + conversions.size() + " admins");
+        FLog.info("Converted {} admins", converted.size());
     }
 
     private void convertPermbans(File oldFile)
     {
         if (!oldFile.exists())
         {
-            FLog.warning("No old permban list found!");
+            FLog.warn("No old permban list found!");
             return;
         }
 
-        final YamlConfiguration oldYaml = YamlConfiguration.loadConfiguration(oldFile);
+        final YamlConfiguration oldYaml = YamlConfiguration.loadConfiguration(
+                oldFile);
         final Map<String, PermBan> converted = new HashMap<>();
         for (String name : oldYaml.getKeys(false))
         {
@@ -372,14 +345,18 @@ public class ConfigConverter extends PluginComponent<TotalFreedomMod>
             converted.put(lowerName, permban);
         }
 
-        try (FileWriter writer = new FileWriter(new File(plugin.getDataFolder(), PermbanList.CONFIG_FILENAME)))
+        try (FileWriter writer = new FileWriter(new File(plugin.getDataFolder(),
+                PermbanList.CONFIG_FILENAME)))
         {
-            JsonUtil.GSON.toJson(converted, new TypeToken<Map<String, PermBan>>() {}.getType(), writer);
-            FLog.info("Converted " + converted.size() + " permbans");
+            JsonUtil.GSON.toJson(converted,
+                    new TypeToken<Map<String, PermBan>>()
+                    {
+                    }.getType(), writer);
+            FLog.info("Converted {} permbans", converted.size());
         }
         catch (IOException ex)
         {
-            FLog.warning("Could not save converted permban list!");
+            FLog.warn("Could not save converted permban list", ex);
         }
     }
 

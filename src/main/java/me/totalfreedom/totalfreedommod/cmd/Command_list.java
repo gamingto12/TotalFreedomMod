@@ -11,9 +11,11 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.cmd.internal.annotation.*;
+import me.totalfreedom.api.cmd.FCommand;
+import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.totalfreedommod.config.ConfigEntry;
 import me.totalfreedom.totalfreedommod.dispatch.RemoteDispatchContext;
-import me.totalfreedom.totalfreedommod.display.Displayable;
+import me.totalfreedom.api.display.Displayable;
 import me.totalfreedom.totalfreedommod.rank.CustomRank;
 import me.totalfreedom.totalfreedommod.util.PlayerListUtil;
 
@@ -30,7 +32,7 @@ public class Command_list extends FCommand
             return;
         }
 
-        final List<Player> visible = plugin().vs.visiblePlayersFor(sender);
+        final List<Player> visible = plugin().vanish().visiblePlayersFor(sender);
 
         msg(
             sender,
@@ -45,15 +47,15 @@ public class Command_list extends FCommand
         );
 
         if (admins)
-            sendPlayerLine(sender, "Admins", visible, plugin().al::isAdmin, NamedTextColor.AQUA);
+            sendPlayerLine(sender, "Admins", visible, plugin().ranks()::isAdmin, NamedTextColor.AQUA);
         else if (impostors)
-            sendPlayerLine(sender, "Impostors", visible, plugin().al::isAdminImpostor, NamedTextColor.AQUA);
+            sendPlayerLine(sender, "Impostors", visible, plugin().players()::isImpostor, NamedTextColor.AQUA);
         else if (famous)
             sendPlayerLine(sender, "Famous Players", visible, PlayerListUtil::isFamous, NamedTextColor.AQUA);
         else
         {
-            sendPlayerLine(sender, "Admins", visible, plugin().al::isAdmin, NamedTextColor.RED);
-            sendPlayerLine(sender, "Players", visible, Predicate.not(plugin().al::isAdmin), NamedTextColor.AQUA);
+            sendPlayerLine(sender, "Admins", visible, plugin().ranks()::isAdmin, NamedTextColor.RED);
+            sendPlayerLine(sender, "Players", visible, Predicate.not(plugin().ranks()::isAdmin), NamedTextColor.AQUA);
         }
 
         msg(sender, "<dark_gray>-------------------------");
@@ -68,7 +70,7 @@ public class Command_list extends FCommand
     {
         final List<Player> members = visible.stream()
                                             .filter(membership)
-                                            .sorted(plugin().rm.byDisplayOrder())
+                                            .sorted(plugin().ranks().byDisplayOrder())
                                             .toList();
 
         final Component labelComponent = Component.text(String.format("%s (%d): ", label, members.size()), labelColor);
@@ -96,8 +98,8 @@ public class Command_list extends FCommand
      */
     private Component entry(Player player)
     {
-        final Displayable display = plugin().rm.getDisplay(player);
-        final CustomRank rank = plugin().rm.getEffectiveRank(player);
+        final Displayable display = plugin().ranks().getDisplay(player);
+        final CustomRank rank = plugin().ranks().getEffectiveRank(player);
         final NamedTextColor nameColor = rank == null ? NamedTextColor.WHITE : rank.getColor();
 
         return MessageUtils.parse(
