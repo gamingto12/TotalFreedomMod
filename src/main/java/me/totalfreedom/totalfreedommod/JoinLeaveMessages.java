@@ -1,8 +1,7 @@
 package me.totalfreedom.totalfreedommod;
 
-import me.totalfreedom.api.FreedomAPI;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -17,7 +16,7 @@ import me.totalfreedom.totalfreedommod.util.FUtil;
 public class JoinLeaveMessages extends FreedomService
 {
 
-    public JoinLeaveMessages(FreedomAPI plugin)
+    public JoinLeaveMessages(FreedomPlugin plugin)
     {
         super(plugin);
     }
@@ -66,7 +65,7 @@ public class JoinLeaveMessages extends FreedomService
     private void broadcast(final Player subject, final String miniMessage)
     {
         final boolean subjectIsAdmin = isAdminOrDeveloper(subject);
-        final Component message = AdventureUtil.formatWithPlaceholders(miniMessage, Placeholder.unparsed("player", subject.getName()));
+        final Component message = MessageUtils.formatWithPlaceholders(miniMessage, Placeholder.unparsed("player", subject.getName()));
 
         for (final Player viewer : server.getOnlinePlayers())
         {

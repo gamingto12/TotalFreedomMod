@@ -28,8 +28,8 @@ server:
 
   # Messages that are posted in the ingame chat only
   messages:
-    player_join: '<gray><italic><player> has joined the game.</italic></gray>'
-    player_leave: '<gray><italic><player> has left the game.</italic></gray>'
+    player_join: "<dark_gray>[<green>+<dark_gray>] <yellow><italic><player> has joined the game."
+    player_leave: "<dark_gray>[<red>-<dark_gray>] <yellow><italic><player> has left the game."
 
   # Usernames granted the "owner" custom rank on join (case-sensitive).
   owners:
@@ -434,9 +434,9 @@ crash_entities:
 world_border: 1000000
 
 # Punishment points come from the punishment history. Only punishments a staff member issues by
-# hand count: kick, mute and blockcmd are 1 point, a tempban 3 and a ban 5. Reaching 9 points alerts
-# senior admins to review the player; nothing is banned automatically. A successful appeal
-# (/punishmenthistory revoke) removes an entry's points.
+# hand count: kick, mute, warn, smite, and blockcmd are 1 point, a tempban 3 and a ban 5. Reaching
+# 50 points alerts online admins to review the player. A successful appeal (/punishmenthistory revoke)
+# removes an entry's points.
 punishment_points:
   # Days a punishment keeps counting toward points before it drops off.
   decay_days: 90
@@ -484,6 +484,11 @@ moblimiter:
   global_limits: []
   chunk_limits:
     - "minecraft:arrow=5"
+
+# Block placement restrictions
+blockblocker:
+  enabled: true
+  disabled: []
 
 # Admin-Only Mode
 admin_only_mode: false
@@ -583,6 +588,20 @@ worldedit:
   # (//schem save). Rate-limits schematic spam. Set to 0 to disable.
   schem_save_cooldown_seconds: 900
 
+# Shop ability cooldowns in seconds. Set an entry to 0 to disable its cooldown.
+shop:
+  cooldowns:
+    fireball: 3
+    grapplinghook: 1
+    rideablepearl: 8
+    chickenlauncher: 5
+    paintbomb: 8
+    torrentwhistle: 30
+    portalstick: 1
+  coinflip:
+    # Set to 0 to disable coin flips. Values above 1073741823 are limited for safe payouts.
+    max_bet: 50
+
 # Host senders — binds automated services or host-based consoles to an admin rank.
 #
 # Format: '<rank_id>:<sender_name>'. Sender names are case-insensitive.
@@ -669,11 +688,15 @@ discord:
     server_shutdown: '***Server is shutting down.***'
     player_join: '*{player} has joined the game.*'
     player_leave: '*{player} has left the game.*'
+    player_death: '*{message}*'
+    player_advancement: '*{message}*'
     reload: '***TotalFreedomMod has been reloaded.***'
     say: '{message}'
     ban: |-
-      ***{sender} - Banning {player} for {time}***
+      ***{sender} - Banning {player}{time}***
       Reason: {reason}
+    banip: |-
+      ***{sender} - Banning {message} for 24 hours***
     kick: |-
       ***{sender} - Kicking {player}***
       Reason: {reason}
@@ -686,6 +709,29 @@ discord:
     smite: |-
       ***{sender} - Smiting {player}***
       Reason: {reason}
+    unban: |-
+      ***{sender} - Unbanning {player}***
+    unbanip: |-
+      ***{sender} - Unbanning an IP address***
+    permban: |-
+      ***{sender} - Permbanning {player}***
+    permban_update: |-
+      ***{sender} - Updating permban for {player}***
+    permban_ip: |-
+      ***{sender} - Permbanning an IP address***
+    permban_remove: |-
+      ***{sender} - Removing the permban for {player}***
+    permban_ip_remove: |-
+      ***{sender} - Removing permban(s) by IP***
+    mute: |-
+      ***{sender} - Muting {player}***
+      Reason: {reason}
+    unmute: |-
+      ***{sender} - Unmuting {player}***
+    mute_all: |-
+      ***{sender} - Muting all non-admins***
+    unmute_all: |-
+      ***{sender} - Unmuting all players***
 
 # Announcer
 announcer:
@@ -695,11 +741,11 @@ announcer:
   interval: 600
 
   # Prefix for all announcements
-  prefix: '&5[&eTotalFreedom&5] &b'
+  prefix: '<dark_purple>[<yellow>TotalFreedom</yellow>]</dark_purple> <aqua>'
 
   announcements:
-    - 'Be sure to visit our forums at &6http://totalfreedom.boards.net/'
-    - 'You can always review the server rules here: &6http://totalfreedom.me/'
+    - 'Be sure to visit our forum at <gold>http://totalfreedom.boards.net/'
+    - 'You can always review the server rules here: <gold>http://totalfreedom.me/'
     - 'If you are not OP, be sure to ask!'
     - 'Somebody breaking the rules? Report it! /report <user> <reason>'
     - 'Griefing is not allowed!'
@@ -733,13 +779,28 @@ admininfo:
 chatreaction:
   enabled: false
   interval: 120
+  # random, alternating, typing, or math
+  mode: random
   duration: 10
   length: 8
-  reward: 100
+  min_reward: 90
+  max_reward: 150
+  math:
+    # random, easy, medium, or hard
+    difficulty: random
+    easy_min_reward: 90
+    easy_max_reward: 119
+    medium_min_reward: 120
+    medium_max_reward: 149
+    hard_min_reward: 150
+    hard_max_reward: 180
   message: "<gold>Chat Reaction!\nType <phrase> to win!"
   bar_message: "<gold>Type <phrase> to win!" # important to note that you shouldnt use /n here !!!
+  math_message: "<gold>Math Reaction!\nSolve <question> = ? (<difficulty>)"
+  math_bar_message: "<gold>Solve <question> = ? (<difficulty>)"
   win_message: "<player><gold> won the chat reaction in <time>s and earned <reward> coins!"
   no_win_message: "<gold>Nobody won the chat reaction."
+  blacklist: []
 
 # Famous players - cannot be banned by username
 famous_players:

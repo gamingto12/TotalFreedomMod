@@ -1,7 +1,6 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
 import me.totalfreedom.totalfreedommod.player.PlayerData;
-import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.api.cmd.SourceType;
 import me.totalfreedom.api.cmd.annotation.Callback;
 import me.totalfreedom.api.cmd.annotation.Command;
@@ -40,7 +39,7 @@ import java.util.UUID;
 
 @Command(name = "punishmenthistory", description = "Shows a player's punishment history.", usage = "/<command> <player|ip> [page]", aliases = {"ph"})
 @Permission(permission = "tfm.admin.punishmenthistory", source = SourceType.BOTH)
-public class Command_punishmenthistory extends FCommand
+public class Command_punishmenthistory extends TFCommand
 {
     private static final int ENTRIES_PER_BOOK = 99;
     private static final int ENTRIES_PER_CONSOLE_PAGE = 10;
@@ -62,9 +61,9 @@ public class Command_punishmenthistory extends FCommand
     }
 
     /**
-     * Revokes an entry on a successful appeal. The entry stays in the history, marked as appealed,
-     * and stops counting toward punishment points. Lifting the punishment itself (an unban, say)
-     * doesn't do this; only an appeal does.
+     * Revokes an entry on a successful appeal. The entry remains stored but is hidden from history
+     * listings and stops counting toward punishment points. Lifting the punishment itself (an unban,
+     * say) doesn't do this; only an appeal does.
      */
     @Callback
     @Subcommand("revoke")
@@ -233,13 +232,9 @@ public class Command_punishmenthistory extends FCommand
         for (int index = 0; index < visibleEntries; index++)
         {
             final PunishmentHistoryEntry entry = entries.get(index);
-            final Component revokedMarker = entry.isRevoked()
-                    ? MessageUtils.parse("<red> [REVOKED]</red>")
-                    : Component.empty();
-            final Component label = MessageUtils.parse("<dark_gray>#<id></dark_gray> <dark_red><type></dark_red><revoked>",
+            final Component label = MessageUtils.parse("<dark_gray>#<id></dark_gray> <dark_red><type></dark_red>",
                     Placeholder.unparsed("id", String.valueOf(entry.id())),
-                    Placeholder.unparsed("type", safe(entry.punishmentType(), "UNKNOWN")),
-                    Placeholder.component("revoked", revokedMarker))
+                    Placeholder.unparsed("type", safe(entry.punishmentType(), "UNKNOWN")))
                     .clickEvent(ClickEvent.changePage(index + 2));
             overview = overview.append(Component.newline())
                     .append(label);
@@ -269,12 +264,6 @@ public class Command_punishmenthistory extends FCommand
                                 Placeholder.unparsed("name", safe(entry.targetName(), "(unknown)")))))
                 .append(bookField("Type",
                         MessageUtils.parse("<red><type></red>", Placeholder.unparsed("type", type))))
-                .append(entry.isRevoked()
-                        ? bookField("Appeal",
-                                MessageUtils.parse("<red>Revoked on <date> by <actor></red>",
-                                        Placeholder.unparsed("date", formatDate(entry.revokedAt())),
-                                        Placeholder.unparsed("actor", safe(entry.revokedBy(), "unknown"))))
-                        : Component.empty())
                 .append(bookField("Issued By", coloredActor(actor)))
                 .append(bookField("Date and length",
                         MessageUtils.parse("<dark_gray><date>\n<length></dark_gray>",
@@ -305,11 +294,9 @@ public class Command_punishmenthistory extends FCommand
 
         for (PunishmentHistoryEntry entry : entries)
         {
-            final String revoked = entry.isRevoked() ? " [REVOKED]" : "";
-            MessageUtils.send(sender, "<dark_gray>#<id> <type><revoked> | <date></dark_gray>",
+            MessageUtils.send(sender, "<dark_gray>#<id> <type> | <date></dark_gray>",
                     Placeholder.unparsed("id", String.valueOf(entry.id())),
                     Placeholder.unparsed("type", safe(entry.punishmentType(), "UNKNOWN")),
-                    Placeholder.unparsed("revoked", revoked),
                     Placeholder.unparsed("date", formatDate(entry.appliedAt())));
             MessageUtils.send(sender, "<dark_gray>  Target: <target> | Issued by: <actor> | Length: <length></dark_gray>",
                     Placeholder.unparsed("target", safe(entry.targetName(), "(unknown)")),

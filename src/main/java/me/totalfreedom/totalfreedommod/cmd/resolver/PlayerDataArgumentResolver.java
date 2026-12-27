@@ -1,13 +1,12 @@
 package me.totalfreedom.totalfreedommod.cmd.resolver;
 
-import me.totalfreedom.api.PluginProvider;
+import me.totalfreedom.totalfreedommod.PluginProvider;
 import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.api.cmd.resolver.AbstractArgumentResolver;
 import me.totalfreedom.api.cmd.resolver.ArgumentResolutionException;
-import me.totalfreedom.api.player.IPlayerList;
+import me.totalfreedom.totalfreedommod.player.PlayerList;
 import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
@@ -18,7 +17,7 @@ public class PlayerDataArgumentResolver implements AbstractArgumentResolver<Play
 {
     private PlayerData resolveDefault(String arg)
     {
-        final IPlayerList api = PluginProvider.get().players();
+        final PlayerList api = PluginProvider.get().players();
         PlayerData data;
 
         // UUID
@@ -74,6 +73,6 @@ public class PlayerDataArgumentResolver implements AbstractArgumentResolver<Play
 
     private static String plainName(Player player)
     {
-        return AdventureUtil.componentToPlainText(player.displayName()).toLowerCase();
+        return MessageUtils.toPlainText(player.displayName()).toLowerCase();
     }
 }

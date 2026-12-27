@@ -8,20 +8,20 @@ import org.bukkit.util.Vector;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 
-import me.totalfreedom.totalfreedommod.player.PlayerData;
-import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.api.cmd.FCommand;
-import me.totalfreedom.api.cmd.SourceType;
 import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.api.cmd.SourceType;
+import me.totalfreedom.totalfreedommod.banning.Ban;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 /**
  * Every other disciplinary or destructive command refuses an admin target through
- * {@link FCommand#isProtectedAdmin} or {@link FCommand#isProtectedAdminByName}.
+ * {@link TFCommand#isProtectedAdmin} or {@link TFCommand#isProtectedAdminByName}.
  * This one is the way an admin is removed, so it carries no such guard and is fenced by reach instead at console only.
  */
 @Permission(source = SourceType.ONLY_CONSOLE, permission = "tfm.admin.senior.doom")
 @Command(name = "doom", description = "For the bad admins", usage = "/doom <player>")
-public class Command_doom extends FCommand
+public class Command_doom extends TFCommand
 {
 
     @Callback
@@ -40,6 +40,10 @@ public class Command_doom extends FCommand
             data.setDiscordId(null);
             plugin().players().saveData(data);
             adminAction(sender, "<red>Removing <player> from the admin list", name);
+            plugin().services().require(DiscordBridge.class).sendAdminchatSystemMessage(
+                    String.format("**%s - Removing %s from the admin list**",
+                            sender.getName(),
+                            player.getName()));
         }
 
         // Remove from whitelist
@@ -79,6 +83,9 @@ public class Command_doom extends FCommand
         sync(() ->
         {
             adminAction(sender, "<red>Banning <player>", name);
+            plugin().services()
+                    .require(DiscordBridge.class)
+                    .sendBanMessage(sender.getName(), player.getName(), "FUCKOFF", false);
             player.getWorld().createExplosion(player.getLocation(), 0F, false);
             kickPlayer(player, "<red>FUCKOFF, and get your shit together!");
         }, 3L * 20L);

@@ -18,21 +18,22 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Arrow;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.format.NamedTextColor;
 
-import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.totalfreedommod.FreedomPlugin;
 import me.totalfreedom.api.player.IPlayerData;
-import me.totalfreedom.api.PluginProvider;
+import me.totalfreedom.totalfreedommod.PluginProvider;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.caging.CageData;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
 import me.totalfreedom.totalfreedommod.freeze.FreezeData;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
+import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FTask;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -85,6 +86,7 @@ public class PlayerData implements IPlayerData
     private String commandSpyAlertSound = DEFAULT_ALERT_SOUND;
     private String commandSpyAlertRegex;
     private boolean muted;
+    private volatile boolean shushed;
     private boolean frozen;
     private boolean commandsBlocked;
     private boolean joinLeaveMessagesEnabled = true;
@@ -117,6 +119,7 @@ public class PlayerData implements IPlayerData
      */
     private boolean adminActive = true;
     private String loginMessage;
+    private String staffLoginMessage;
     private String discordId;
 
     /**
@@ -140,10 +143,11 @@ public class PlayerData implements IPlayerData
      */
     private String displayedTitle;
 
-    private transient FreedomAPI plugin;
+    private transient FreedomPlugin plugin;
     private transient Player player;
     private transient Pattern commandSpyAlertPattern;
     private transient BukkitTask unmuteTask;
+    private transient BukkitTask unshushTask;
     private final transient FreezeData freezeData = new FreezeData(this);
     private final transient CageData cageData = new CageData(this);
     private final transient ChatSpamData chatSpamData = new ChatSpamData();
@@ -221,7 +225,7 @@ public class PlayerData implements IPlayerData
                 .ifPresent(window -> MESSAGE_COUNTER_WINDOW_MS = window);
     }
 
-    public FreedomAPI getPlugin()
+    public FreedomPlugin getPlugin()
     {
         return plugin;
     }
@@ -338,8 +342,52 @@ public class PlayerData implements IPlayerData
             unmuteTask = plugin.getServer().getScheduler().runTaskLater(plugin,
                     FTask.guard("PlayerData/autoUnmute", () ->
                     {
-                        FUtil.adminAction("TotalFreedom", String.format("Unmuting %s", username), false);
+                        FUtil.adminAction(Component.text("TotalFreedom"),
+                                MessageUtils.parse("<aqua>Unmuting <username>",
+                                        Placeholder.unparsed("username", username)));
+                        plugin.services().require(DiscordBridge.class).sendActionMessage(
+                                "TotalFreedom",
+                                username,
+                                "",
+                                ConfigEntry.DISCORD_PLAYER_UNMUTE_MESSAGE
+                        );
                         setMuted(false);
+                    }), AUTO_PURGE_TICKS);
+        }
+
+        if (changed)
+            plugin.players().saveData(this);
+    }
+
+    @Override
+    public boolean isShushed()
+    {
+        return shushed;
+    }
+
+    public void setShushed(final boolean shushed)
+    {
+        FUtil.cancel(unshushTask);
+        unshushTask = null;
+
+        final boolean changed = this.shushed != shushed;
+        this.shushed = shushed;
+
+        if (plugin == null)
+            return;
+
+        if (shushed && getPlayer() != null)
+        {
+            unshushTask = plugin.getServer().getScheduler().runTaskLater(plugin,
+                    FTask.guard("PlayerData/autoUnshush", () ->
+                    {
+                        final Optional<Player> online = Optional.ofNullable(Bukkit.getPlayer(uuid));
+
+                        if (online.isEmpty() || plugin.players().getData(online.get()) != this)
+                            return;
+
+                        setShushed(false);
+                        FLog.info("Automatically unshushed {}.", username);
                     }), AUTO_PURGE_TICKS);
         }
 
@@ -414,6 +462,7 @@ public class PlayerData implements IPlayerData
         this.commandSpyAlertRegex = cs.getString("command_spy_alert_regex");
         compileCommandSpyAlertRegex();
         this.muted = cs.getBoolean("muted", false);
+        this.shushed = cs.getBoolean("shushed", false);
         this.frozen = cs.getBoolean("frozen", false);
         this.commandsBlocked = cs.getBoolean("commands_blocked", false);
         this.joinLeaveMessagesEnabled = cs.getBoolean("join_leave_messages", true);
@@ -426,7 +475,7 @@ public class PlayerData implements IPlayerData
             this.savedTag = null;
         }
         final String rawNickname = cs.getString("nickname", null);
-        this.nickname = rawNickname != null && !rawNickname.isEmpty() ? AdventureUtil.legacyToComponent(rawNickname) : null;
+        this.nickname = rawNickname != null && !rawNickname.isEmpty() ? MessageUtils.legacyToComponent(rawNickname) : null;
         if (this.nickname != null && !hasCustomNickname())
         {
             this.nickname = null;
@@ -666,6 +715,7 @@ public class PlayerData implements IPlayerData
     /**
      * Whether this player holds a staff rank on record, active or not.
      */
+    @Override
     public boolean isStaff()
     {
         return rankId != null;
@@ -674,6 +724,7 @@ public class PlayerData implements IPlayerData
     /**
      * Whether this player holds a staff rank that currently applies.
      */
+    @Override
     public boolean isActiveStaff()
     {
         return rankId != null && adminActive;
@@ -697,6 +748,16 @@ public class PlayerData implements IPlayerData
     public void setLoginMessage(String loginMessage)
     {
         this.loginMessage = loginMessage;
+    }
+
+    public Optional<String> getStaffLoginMessage()
+    {
+        return Optional.ofNullable(staffLoginMessage).filter(message -> !message.isEmpty());
+    }
+
+    public void setStaffLoginMessage(String staffLoginMessage)
+    {
+        this.staffLoginMessage = staffLoginMessage;
     }
 
     @Override
@@ -752,7 +813,7 @@ public class PlayerData implements IPlayerData
         if (player != null)
             player.displayName(hasCustomNickname() ? getDisplayedNickname() :
                     Component.text(player.getName(), player.isOp() ? NamedTextColor.RED : NamedTextColor.WHITE));
-        PluginProvider.get().savePlayerData(this);
+        PluginProvider.get().players().saveData(this);
     }
 
     /**
@@ -781,12 +842,12 @@ public class PlayerData implements IPlayerData
     {
         if (this.nickname == null)
             return false;
-        final String plain = AdventureUtil.componentToPlainText(this.nickname).trim();
-        if (!AdventureUtil.hasVisibleText(plain))
+        final String plain = MessageUtils.toPlainText(this.nickname).trim();
+        if (!MessageUtils.hasVisibleText(plain))
             return false;
         if (!plain.equalsIgnoreCase(username))
             return true;
-        return AdventureUtil.hasVisualStyle(this.nickname);
+        return MessageUtils.hasVisualStyle(this.nickname);
     }
 
     public FreezeData getFreezeData()
@@ -1024,7 +1085,7 @@ public class PlayerData implements IPlayerData
     public void setTag(String tag)
     {
         this.tagInternal = tag;
-        this.tag = AdventureUtil.format(tag);
+        this.tag = MessageUtils.format(tag);
     }
 
     public Component getTag()
@@ -1057,7 +1118,7 @@ public class PlayerData implements IPlayerData
      * Staff records written before trusted addresses were kept only have the one stored address,
      * so that one becomes the first trusted address.
      */
-    void bind(FreedomAPI plugin)
+    void bind(FreedomPlugin plugin)
     {
         this.plugin = plugin;
         if (isStaff() && trustedIps.isEmpty())

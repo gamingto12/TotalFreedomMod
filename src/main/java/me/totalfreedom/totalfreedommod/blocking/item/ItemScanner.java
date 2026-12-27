@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import io.papermc.paper.block.BlockPredicate;
-import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.*;
 import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
@@ -19,7 +18,6 @@ import org.bukkit.FireworkEffect;
 import org.bukkit.JukeboxSong;
 import org.bukkit.Material;
 import org.bukkit.MusicInstrument;
-import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.banner.PatternType;
@@ -38,6 +36,7 @@ final class ItemScanner
 {
 
     private static final int MAX_CONTAINER_DEPTH = 2;
+    private static final long MAX_NESTED_CONTAINER_ITEMS = 64L;
     private static final int MAX_NAME_LENGTH = 64;
     private static final int MAX_LORE_LINES = 24;
     private static final int MAX_LORE_LINE_LENGTH = 256;
@@ -70,6 +69,7 @@ final class ItemScanner
     {
         CLEAN,
         CONTAINER_TOO_DEEP,
+        OVERSIZED_NESTED_CONTAINER,
         OVERSIZED_NAME,
         OVERSIZED_LORE,
         OVERSIZED_AGGREGATE,
@@ -93,7 +93,8 @@ final class ItemScanner
         SCAN_BUDGET_EXCEEDED,
         PANIC_BLANKET_REJECT,
         OVERSIZED_TELEPORT,
-        INVALID_TELEPORT_DIAMETER;
+        INVALID_TELEPORT_DIAMETER,
+        INVALID_BOOK_CONTENT;
 
         boolean isHangClass()
         {
@@ -309,6 +310,22 @@ final class ItemScanner
             ItemContainerContents container = item.getData(DataComponentTypes.CONTAINER);
             if (container != null)
             {
+                if (depth > 0)
+                {
+                    long containedItems = 0L;
+                    for (ItemStack inner : container.contents())
+                    {
+                        if (inner != null && !inner.isEmpty())
+                        {
+                            containedItems += inner.getAmount();
+                            if (containedItems > MAX_NESTED_CONTAINER_ITEMS)
+                            {
+                                return new Verdict(Reason.OVERSIZED_NESTED_CONTAINER, containedItems, depth);
+                            }
+                        }
+                    }
+                }
+
                 for (ItemStack inner : container.contents())
                 {
                     Verdict v = scan(inner, panicMode, maxPotionEffects, deadlineNanos, depth + 1, agg);
@@ -813,6 +830,11 @@ final class ItemScanner
 
     private static Verdict inspectBookContent(ItemStack item, int depth, long deadlineNanos, Aggregate agg)
     {
+        if (item.getType() == Material.WRITTEN_BOOK && item.hasData(DataComponentTypes.WRITABLE_BOOK_CONTENT))
+        {
+            return new Verdict(Reason.INVALID_BOOK_CONTENT, -1L, depth);
+        }
+
         if (item.hasData(DataComponentTypes.WRITTEN_BOOK_CONTENT))
         {
             WrittenBookContent book = item.getData(DataComponentTypes.WRITTEN_BOOK_CONTENT);

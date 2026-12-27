@@ -10,13 +10,14 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 @Permission(permission = "tfm.admin.mute")
 @Command(name = "stfu", aliases = "mute", description = "Mutes a player with brute force.", usage = "/<command> <<player> [reason] | list | purge | all>")
-public class Command_stfu extends FCommand
+public class Command_stfu extends TFCommand
 {
     @Callback
     @Subcommand("list")
@@ -25,7 +26,7 @@ public class Command_stfu extends FCommand
         final List<PlayerData> players = server().getOnlinePlayers()
                                               .stream()
                                               .map(player -> plugin().players().getData(player))
-                                              .filter(p -> p.isMuted())
+                                              .filter(PlayerData::isMuted)
                                               .toList();
 
         if (players.isEmpty())
@@ -55,9 +56,16 @@ public class Command_stfu extends FCommand
         final List<PlayerData> players = server().getOnlinePlayers()
                                               .stream()
                                               .map(player -> plugin().players().getData(player))
-                                              .filter(p -> p.isMuted())
+                                              .filter(PlayerData::isMuted)
                                               .peek(player -> player.setMuted(false))
                                               .toList();
+
+        plugin().services().require(DiscordBridge.class).sendActionMessage(
+                sender.getName(),
+                "",
+                "",
+                ConfigEntry.DISCORD_PLAYER_UNMUTE_ALL_MESSAGE
+        );
 
         msg(sender, "<gray>Unmuted <count> players.", Formatter.number("count", players.size()));
     }
@@ -75,6 +83,13 @@ public class Command_stfu extends FCommand
                                               .peek(player -> player.setMuted(true))
                                               .toList();
 
+        plugin().services().require(DiscordBridge.class).sendActionMessage(
+                sender.getName(),
+                "",
+                "",
+                ConfigEntry.DISCORD_PLAYER_MUTE_ALL_MESSAGE
+        );
+
         msg(sender, "<gray>Muted <count> players.", Formatter.number("count", players.size()));
     }
 
@@ -91,7 +106,7 @@ public class Command_stfu extends FCommand
     }
 
     @Callback
-    public void mutePlayerWithReason(CommandSender sender, Player player, @Greedy String reason)
+    public void mutePlayerWithReason(final CommandSender sender, final Player player, @Greedy final String reason)
     {
         final PlayerData fplayer = getData(player);
 
@@ -101,7 +116,16 @@ public class Command_stfu extends FCommand
         if (fplayer.isMuted())
         {
             adminAction(sender, "<red>Unmuting <player>", Placeholder.unparsed("player", player.getName()));
+
             fplayer.setMuted(false);
+
+            plugin().services().require(DiscordBridge.class).sendActionMessage(
+                    sender.getName(),
+                    player.getName(),
+                    "",
+                    ConfigEntry.DISCORD_PLAYER_UNMUTE_MESSAGE
+            );
+
             msg(player, "<green>You have been unmuted.");
         }
         else
@@ -111,14 +135,21 @@ public class Command_stfu extends FCommand
                             Placeholder.unparsed("player", player.getName()),
                             MessageUtils.parsed("reason", reason));
             else
-                adminAction(sender, "<red>Muting <player>", 
+                adminAction(sender, "<red>Muting <player>",
                             Placeholder.unparsed("player", player.getName()));
 
             fplayer.setMuted(true);
             plugin().database().recordPunishment(player, sender, "MUTE", reason, null, "manual-mute");
 
+            plugin().services().require(DiscordBridge.class).sendActionMessage(
+                    sender.getName(),
+                    player.getName(),
+                    reason,
+                    ConfigEntry.DISCORD_PLAYER_MUTE_MESSAGE
+            );
+
             if (reason != null)
-                msg(player, "<red>You have been muted. Reason: <yellow><reason>", 
+                msg(player, "<red>You have been muted. Reason: <yellow><reason>",
                     MessageUtils.parsed("reason", reason));
             else
                 msg(player, "<red>You have been muted.");

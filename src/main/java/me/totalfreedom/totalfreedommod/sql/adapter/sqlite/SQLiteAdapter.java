@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 
-import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.totalfreedommod.FreedomPlugin;
 import me.totalfreedom.totalfreedommod.sql.ConnectionHandler;
 import me.totalfreedom.totalfreedommod.sql.StatementHandler;
 import me.totalfreedom.totalfreedommod.sql.adapter.*;
@@ -46,7 +46,7 @@ public class SQLiteAdapter extends DatabaseAdapter
     private EconomyRepository economyRepository;
     private PunishmentHistoryRepository punishmentHistoryRepository;
 
-    public SQLiteAdapter(FreedomAPI plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
+    public SQLiteAdapter(FreedomPlugin plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
     {
         super(plugin, connectionHandler, statementHandler);
     }
@@ -221,10 +221,12 @@ public class SQLiteAdapter extends DatabaseAdapter
                 banned_by_uuid TEXT,
                 reason TEXT,
                 expire_at TEXT,
+                pending_duration_ms INTEGER,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """;
         statementHandler.executeUpdate(sql);
+        addColumnIfMissing("bans", "pending_duration_ms", "INTEGER");
         addTimestampColumnIfMissing("bans", "updated_at");
 
         statementHandler.executeUpdate("CREATE INDEX IF NOT EXISTS idx_bans_uuid ON bans(uuid)");
@@ -417,6 +419,7 @@ public class SQLiteAdapter extends DatabaseAdapter
                 sign_spy_mode TEXT NOT NULL DEFAULT 'off',
                 book_spy_mode TEXT NOT NULL DEFAULT 'off',
                 muted INTEGER NOT NULL DEFAULT 0,
+                shushed INTEGER NOT NULL DEFAULT 0,
                 frozen INTEGER NOT NULL DEFAULT 0,
                 commands_blocked INTEGER NOT NULL DEFAULT 0,
                 join_leave_messages INTEGER NOT NULL DEFAULT 1,
@@ -427,6 +430,7 @@ public class SQLiteAdapter extends DatabaseAdapter
                 rank_id TEXT,
                 admin_active INTEGER NOT NULL DEFAULT 1,
                 login_message TEXT,
+                staff_login_message TEXT,
                 discord_id TEXT,
                 discord_identifier TEXT,
                 trusted_ips TEXT,
@@ -438,6 +442,8 @@ public class SQLiteAdapter extends DatabaseAdapter
         statementHandler.executeUpdate(sql);
         addColumnIfMissing("player_data", "trusted_ips", "TEXT");
         addColumnIfMissing("player_data", "displayed_title", "TEXT");
+        addColumnIfMissing("player_data", "staff_login_message", "TEXT");
+        addColumnIfMissing("player_data", "shushed", "INTEGER NOT NULL DEFAULT 0");
     }
 
     /**

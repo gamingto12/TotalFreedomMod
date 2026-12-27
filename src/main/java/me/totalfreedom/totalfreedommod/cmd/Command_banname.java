@@ -7,13 +7,13 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.api.cmd.FCommand;
 import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.totalfreedommod.banning.Ban;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
 
 @Command(name = "banname", description = "Bans the specified name.", usage = "/banname <name> [reason]")
 @Permission(permission = "tfm.admin.ban")
-public class Command_banname extends FCommand
+public class Command_banname extends TFCommand
 {
     @Completer(value = "", position = 0)
     public List<String> completeTarget(CommandSender sender, String partial)
@@ -55,11 +55,14 @@ public class Command_banname extends FCommand
         adminAction(sender, "<red>Banning the username <name>",
                 Placeholder.unparsed("name", name));
 
+        plugin().services()
+                .require(DiscordBridge.class)
+                .sendBanMessage(sender.getName(), name, reason);
 
         final Player player = server().getPlayer(name);
         if (player != null)
         {
-            kickPlayer(player, MessageUtils.toPlainText(ban.bakeKickMessage()));
+            kickPlayer(player, ban.bakeKickMessage());
         }
     }
 }

@@ -7,7 +7,7 @@ import java.util.stream.Stream;
 
 import org.bukkit.Bukkit;
 
-import me.totalfreedom.api.FreedomAPI;
+import me.totalfreedom.totalfreedommod.FreedomPlugin;
 import me.totalfreedom.totalfreedommod.sql.ConnectionHandler;
 import me.totalfreedom.totalfreedommod.sql.StatementHandler;
 import me.totalfreedom.totalfreedommod.sql.adapter.*;
@@ -39,7 +39,7 @@ public class MySQLAdapter extends DatabaseAdapter
     private EconomyRepository economyRepository;
     private PunishmentHistoryRepository punishmentHistoryRepository;
 
-    public MySQLAdapter(FreedomAPI plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
+    public MySQLAdapter(FreedomPlugin plugin, ConnectionHandler connectionHandler, StatementHandler statementHandler)
     {
         super(plugin, connectionHandler, statementHandler);
     }
@@ -197,6 +197,7 @@ public class MySQLAdapter extends DatabaseAdapter
                 `banned_by_uuid` VARCHAR(36),
                 `reason` TEXT,
                 `expire_at` DATETIME,
+                `pending_duration_ms` BIGINT,
                 `updated_at` DATETIME NOT NULL DEFAULT NOW(),
                 INDEX `idx_bans_uuid` (`uuid`),
                 INDEX `idx_bans_username` (`username`),
@@ -204,6 +205,7 @@ public class MySQLAdapter extends DatabaseAdapter
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             """;
         statementHandler.executeUpdate(sql);
+        addColumnIfMissing("bans", "pending_duration_ms", "BIGINT");
         addColumnIfMissing("bans", "updated_at", "DATETIME NOT NULL DEFAULT NOW()");
     }
 
@@ -388,6 +390,7 @@ public class MySQLAdapter extends DatabaseAdapter
                 `sign_spy_mode` VARCHAR(16) NOT NULL DEFAULT 'off',
                 `book_spy_mode` VARCHAR(16) NOT NULL DEFAULT 'off',
                 `muted` TINYINT(1) NOT NULL DEFAULT 0,
+                `shushed` TINYINT(1) NOT NULL DEFAULT 0,
                 `frozen` TINYINT(1) NOT NULL DEFAULT 0,
                 `commands_blocked` TINYINT(1) NOT NULL DEFAULT 0,
                 `join_leave_messages` TINYINT(1) NOT NULL DEFAULT 1,
@@ -398,6 +401,7 @@ public class MySQLAdapter extends DatabaseAdapter
                 `rank_id` VARCHAR(64),
                 `admin_active` TINYINT(1) NOT NULL DEFAULT 1,
                 `login_message` TEXT,
+                `staff_login_message` TEXT,
                 `discord_id` VARCHAR(32),
                 `discord_identifier` VARCHAR(8),
                 `trusted_ips` TEXT,
@@ -409,6 +413,8 @@ public class MySQLAdapter extends DatabaseAdapter
         statementHandler.executeUpdate(sql);
         addColumnIfMissing("player_data", "trusted_ips", "TEXT");
         addColumnIfMissing("player_data", "displayed_title", "TEXT");
+        addColumnIfMissing("player_data", "staff_login_message", "TEXT");
+        addColumnIfMissing("player_data", "shushed", "TINYINT(1) NOT NULL DEFAULT 0");
     }
 
     /**

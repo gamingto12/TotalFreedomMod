@@ -1,7 +1,5 @@
 package me.totalfreedom.totalfreedommod.discord;
 
-import me.totalfreedom.api.FreedomAPI;
-
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Date;
@@ -14,12 +12,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
-import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
+import io.papermc.paper.text.PaperComponents;
+
 import org.bukkit.Bukkit;
+import org.bukkit.GameRules;
+import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
@@ -27,7 +32,7 @@ import org.bukkit.scheduler.BukkitTask;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Formatter;
-import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import discord4j.common.util.Snowflake;
 import discord4j.core.GatewayDiscordClient;
@@ -40,10 +45,11 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-import me.totalfreedom.totalfreedommod.FreedomService;
-import me.totalfreedom.totalfreedommod.player.PlayerData;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.config.ConfigEntry;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
+import me.totalfreedom.totalfreedommod.FreedomService;
+import me.totalfreedom.totalfreedommod.FreedomPlugin;
+import me.totalfreedom.totalfreedommod.player.PlayerData;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FTask;
 
@@ -112,9 +118,36 @@ public class DiscordBridge extends FreedomService
                             .build())
                     .build(),
             ApplicationCommandRequest.builder()
+                    .name("report")
+                    .description("View player reports.")
+                    .addOption(ApplicationCommandOptionData.builder()
+                            .name("list")
+                            .description("Show open reports for linked staff.")
+                            .type(1)
+                            .addOption(ApplicationCommandOptionData.builder()
+                                    .name("player")
+                                    .description("Filter by the reported Minecraft player.")
+                                    .type(3)
+                                    .required(false)
+                                    .autocomplete(true)
+                                    .build())
+                            .addOption(ApplicationCommandOptionData.builder()
+                                    .name("page")
+                                    .description("Page number, starting at 1.")
+                                    .type(4)
+                                    .required(false)
+                                    .build())
+                            .build())
+                    .build(),
+            ApplicationCommandRequest.builder()
                     .name("unlink")
                     .description("Unlink your Minecraft account from your current Discord account.")
                     .build());
+
+    private static final PlainTextComponentSerializer GAME_MESSAGE_SERIALIZER =
+            PlainTextComponentSerializer.builder()
+                    .flattener(PaperComponents.flattener())
+                    .build();
 
     private final Map<String, PendingLink> pendingLinks = new ConcurrentHashMap<>();
     private final Map<String, PendingVerification> pendingVerifications = new ConcurrentHashMap<>();
@@ -135,7 +168,7 @@ public class DiscordBridge extends FreedomService
     private volatile int linkCodeTtlSeconds;
     private volatile boolean startedWhileReloading;
 
-    public DiscordBridge(FreedomAPI plugin)
+    public DiscordBridge(FreedomPlugin plugin)
     {
         super(plugin);
         this.mainThread = Schedulers.fromExecutor(Bukkit.getScheduler().getMainThreadExecutor(plugin));
@@ -349,6 +382,9 @@ public class DiscordBridge extends FreedomService
         if (currentPublicChannel().isEmpty())
             return;
 
+        if (plugin.players().getData(event.getPlayer()).isShushed() && !plugin.ranks().isAdmin(event.getPlayer()))
+            return;
+
         chatRelay.ifPresent(relay ->
         {
             final Player player = event.getPlayer();
@@ -381,33 +417,65 @@ public class DiscordBridge extends FreedomService
                                                                                           .replace("{player}", Optional.ofNullable(playerName).orElse("null"))
                                                                                           .replace("{reason}", configured(reason).orElse("No reason provided."))));
     }
-    
-    public void sendBanMessage(String senderName, String playerName, String reason)
+
+    public void sendBanMessage(final String senderName, final String playerName, final String reason, final boolean deferred)
     {
-        getConfiguredMessage(ConfigEntry.DISCORD_PLAYER_BAN_MESSAGE).ifPresent(template -> 
+        sendFormattedBanMessage(senderName, playerName, reason, deferred ? " for 24 hours, starting when they next log in" : " for 24 hours");
+    }
+
+    public void sendBanMessage(final String senderName, final String playerName, final String reason)
+    {
+        sendFormattedBanMessage(senderName, playerName, reason, "");
+    }
+
+    private void sendFormattedBanMessage(final String senderName, final String playerName,
+                                         final String reason, final String duration)
+    {
+        getConfiguredMessage(ConfigEntry.DISCORD_PLAYER_BAN_MESSAGE).ifPresent(template ->
                 sendToPublicRelay(template.replace("{sender}", Optional.ofNullable(senderName).orElse("CONSOLE"))
                                           .replace("{player}", Optional.ofNullable(playerName).orElse("null"))
                                           .replace("{reason}", configured(reason).orElse("No reason provided"))
-                                          .replace("{time}", "24 hours")));
+                                          .replace("{time}", duration)));
     }
     
-    public void sendTBanMessage(String senderName, String playerName, String reason, Date expiry)
+    public void sendTBanMessage(String senderName, String playerName, String reason, Date expiry, boolean deferred)
     {
         getConfiguredMessage(ConfigEntry.DISCORD_PLAYER_TBAN_MESSAGE).ifPresent(template -> 
                 sendToPublicRelay(template.replace("{sender}", Optional.ofNullable(senderName).orElse("CONSOLE"))
                                           .replace("{player}", Optional.ofNullable(playerName).orElse("null"))
                                           .replace("{reason}", configured(reason).orElse("No reason provided"))
-                                          .replace("{time}", formatTimeForDiscord(expiry))
-                                          .replace("{until}", formatUntilForDiscord(expiry))));
+                                          .replace("{time}", deferred
+                                                  ? formatTimeForDiscord(expiry) + ", starting when they next log in"
+                                                  : formatTimeForDiscord(expiry))
+                                          .replace("{until}", deferred ? "after their next login" : formatUntilForDiscord(expiry))));
     }
 
-    public void sendReportMessage(String reporter, String reportedPlayer, String reason)
+    public void sendReportMessage(String reporter, OfflinePlayer target, String reason)
     {
         if (currentReportsChannel().isEmpty())
             return;
 
+        final String name = target.getName();
+        if (name == null)
+            return;
+
         reportRelay.ifPresent(relay ->
-                relay.sendReport(reporter, reportedPlayer, reason));
+                relay.sendReport(reporter, name, reason, reportLocation(target)));
+    }
+
+    private static String reportLocation(OfflinePlayer target)
+    {
+        final Location location = target.getLocation();
+        final World world = location == null || !location.isWorldLoaded() ? null : location.getWorld();
+
+        if (world == null)
+            return "Unavailable";
+
+        final String prefix = target.isOnline() ? "" : "Last known: ";
+
+        return prefix + world.getName() + " (X: " + location.getBlockX()
+                + ", Y: " + location.getBlockY()
+                + ", Z: " + location.getBlockZ() + ")";
     }
 
     private static String formatTimeForDiscord(Date expiry)
@@ -457,6 +525,16 @@ public class DiscordBridge extends FreedomService
         });
     }
 
+    public void sendAdminchatSystemMessage(final String message)
+    {
+        if (currentAdminchatChannel().isEmpty())
+            return;
+
+        configured(message).ifPresent(text ->
+                adminchatRelay.ifPresent(relay ->
+                        relay.sendSystemMessageToDiscord(text)));
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event)
     {
@@ -467,6 +545,44 @@ public class DiscordBridge extends FreedomService
     public void onPlayerQuit(PlayerQuitEvent event)
     {
         sendPlayerStatusMessage(event.getPlayer().getName(), ConfigEntry.DISCORD_PLAYER_LEAVE_MESSAGE);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerDeath(final PlayerDeathEvent event)
+    {
+        if (!event.getShowDeathMessages())
+            return;
+
+        Optional.ofNullable(event.deathMessage())
+                .ifPresent(message -> sendGameMessage(
+                        event.getEntity().getName(),
+                        message,
+                        ConfigEntry.DISCORD_PLAYER_DEATH_MESSAGE
+                ));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerAdvancement(final PlayerAdvancementDoneEvent event)
+    {
+        if (!event.getPlayer().getWorld().getGameRuleValue(GameRules.SHOW_ADVANCEMENT_MESSAGES))
+            return;
+
+        Optional.ofNullable(event.message())
+                .ifPresent(message -> sendGameMessage(
+                        event.getPlayer().getName(),
+                        message,
+                        ConfigEntry.DISCORD_PLAYER_ADVANCEMENT_MESSAGE
+                ));
+    }
+
+    private void sendGameMessage(final String playerName, final Component message, final ConfigEntry configEntry)
+    {
+        final String rendered = GAME_MESSAGE_SERIALIZER.serialize(message);
+
+        if (rendered.isBlank())
+            return;
+
+        sendBroadcastMessage(playerName, rendered, configEntry);
     }
 
     public void relayLoginMessage(Component message)
@@ -480,6 +596,11 @@ public class DiscordBridge extends FreedomService
     public Optional<DiscordSession> getSession()
     {
         return session;
+    }
+
+    public Optional<DiscordReportRelay> getReportRelay()
+    {
+        return reportRelay;
     }
 
     /**
@@ -596,7 +717,7 @@ public class DiscordBridge extends FreedomService
                 """
                 <yellow>This name belongs to an admin with a linked Discord account.
                 <green>Your verification code is: <yellow><code>
-                <gray>Run /verify <code> on the Discord server from your linked account. It expires in <seconds> seconds.
+                <gray>Run /verify <code> on the Discord server from your linked account. It expires in <seconds> seconds.\
                 """,
                 MessageUtils.unparsed("code", code),
                 Formatter.number("seconds", linkCodeTtlSeconds)

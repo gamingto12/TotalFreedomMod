@@ -19,7 +19,7 @@ import me.totalfreedom.totalfreedommod.player.SpyMode;
 import me.totalfreedom.totalfreedommod.sql.StatementHandler;
 import me.totalfreedom.totalfreedommod.sql.adapter.DatabaseAdapter;
 import me.totalfreedom.totalfreedommod.sql.adapter.PlayerRepository;
-import me.totalfreedom.totalfreedommod.util.AdventureUtil;
+import me.totalfreedom.totalfreedommod.cmd.MessageUtils;
 import me.totalfreedom.totalfreedommod.util.FLog;
 import me.totalfreedom.totalfreedommod.util.FUtil;
 
@@ -43,6 +43,7 @@ public class GenericPlayerRepository implements PlayerRepository
     private final String colSignSpyMode;
     private final String colBookSpyMode;
     private final String colMuted;
+    private final String colShushed;
     private final String colFrozen;
     private final String colCommandsBlocked;
     private final String colJoinLeaveMessages;
@@ -55,6 +56,7 @@ public class GenericPlayerRepository implements PlayerRepository
     private final String colRankId;
     private final String colAdminActive;
     private final String colLoginMessage;
+    private final String colStaffLoginMessage;
     private final String colDiscordId;
     private final String colDiscordIdentifier;
     private final String colTrustedIps;
@@ -90,6 +92,7 @@ public class GenericPlayerRepository implements PlayerRepository
         this.colSignSpyMode = adapter.quoteIdentifier("sign_spy_mode");
         this.colBookSpyMode = adapter.quoteIdentifier("book_spy_mode");
         this.colMuted = adapter.quoteIdentifier("muted");
+        this.colShushed = adapter.quoteIdentifier("shushed");
         this.colFrozen = adapter.quoteIdentifier("frozen");
         this.colCommandsBlocked = adapter.quoteIdentifier("commands_blocked");
         this.colJoinLeaveMessages = adapter.quoteIdentifier("join_leave_messages");
@@ -102,6 +105,7 @@ public class GenericPlayerRepository implements PlayerRepository
         this.colRankId = adapter.quoteIdentifier("rank_id");
         this.colAdminActive = adapter.quoteIdentifier("admin_active");
         this.colLoginMessage = adapter.quoteIdentifier("login_message");
+        this.colStaffLoginMessage = adapter.quoteIdentifier("staff_login_message");
         this.colDiscordId = adapter.quoteIdentifier("discord_id");
         this.colDiscordIdentifier = adapter.quoteIdentifier("discord_identifier");
         this.colTrustedIps = adapter.quoteIdentifier("trusted_ips");
@@ -112,8 +116,9 @@ public class GenericPlayerRepository implements PlayerRepository
                 colMuted, colFrozen, colCommandsBlocked, colJoinLeaveMessages, colStrikes, colSavedTag,
                 colTitles, colDisplayedTitle, colNickname);
         this.dataColumns = Stream.concat(legacyColumns.stream(),
-                                         Stream.of(colIp, colRankId, colAdminActive, colLoginMessage, colDiscordId, colDiscordIdentifier,
-                                         colTrustedIps))
+                                         Stream.of(colIp, colRankId, colAdminActive, colLoginMessage, colStaffLoginMessage,
+                                         colDiscordId, colDiscordIdentifier,
+                                         colTrustedIps, colShushed))
                                  .toList();
         this.selectColumns = String.format("%s, %s", colUuid, String.join(", ", dataColumns));
     }
@@ -446,9 +451,11 @@ public class GenericPlayerRepository implements PlayerRepository
                 data.getRankId().orElse(null),
                 data.isAdminActive(),
                 data.getLoginMessage().orElse(null),
+                data.getStaffLoginMessage().orElse(null),
                 data.getDiscordId().orElse(null),
                 data.getDiscordIdentifier().orElse(null),
-                serializeList(data.getTrustedIps()));
+                serializeList(data.getTrustedIps()),
+                data.isShushed());
     }
 
     private Optional<PlayerData> findOne(String sql, Object key) throws SQLException
@@ -484,9 +491,11 @@ public class GenericPlayerRepository implements PlayerRepository
         data.setRankId(rs.getString("rank_id"));
         data.setAdminActive(rs.getBoolean("admin_active"));
         data.setLoginMessage(rs.getString("login_message"));
+        data.setStaffLoginMessage(rs.getString("staff_login_message"));
         data.setDiscordId(rs.getString("discord_id"));
         data.setDiscordIdentifier(rs.getString("discord_identifier"));
         data.setTrustedIps(parseList(rs.getString("trusted_ips")));
+        data.setShushed(rs.getBoolean("shushed"));
         return data;
     }
 
@@ -526,7 +535,7 @@ public class GenericPlayerRepository implements PlayerRepository
         String rawNickname = rs.getString("nickname");
         if (rawNickname != null && !rawNickname.isEmpty())
         {
-            data.setNicknameRaw(AdventureUtil.legacyToComponent(rawNickname));
+            data.setNicknameRaw(MessageUtils.legacyToComponent(rawNickname));
         }
 
         return data;
@@ -555,6 +564,6 @@ public class GenericPlayerRepository implements PlayerRepository
 
     private static String serializeNickname(PlayerData data)
     {
-        return data.getNickname() != null ? AdventureUtil.componentToLegacy(data.getNickname()) : null;
+        return data.getNickname() != null ? MessageUtils.componentToLegacy(data.getNickname()) : null;
     }
 }

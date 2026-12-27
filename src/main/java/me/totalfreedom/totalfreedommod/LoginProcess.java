@@ -1,6 +1,5 @@
 package me.totalfreedom.totalfreedommod;
 
-import me.totalfreedom.api.FreedomAPI;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +34,7 @@ public class LoginProcess extends FreedomService
     public List<UUID> TELEPORT_ON_JOIN = new ArrayList<>();
     public List<UUID> CLEAR_ON_JOIN = new ArrayList<>();
 
-    public LoginProcess(FreedomAPI plugin) 
+    public LoginProcess(FreedomPlugin plugin) 
     {
         super(plugin);
     }

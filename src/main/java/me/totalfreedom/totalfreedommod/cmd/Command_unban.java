@@ -1,6 +1,6 @@
 package me.totalfreedom.totalfreedommod.cmd;
 
-import me.totalfreedom.totalfreedommod.bridge.CoreProtectBridge;
+import com.google.common.net.InetAddresses;
 
 import java.util.List;
 import java.util.Set;
@@ -10,15 +10,18 @@ import org.bukkit.entity.Player;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-import me.totalfreedom.totalfreedommod.banning.Ban;
-import me.totalfreedom.api.cmd.FCommand;
-import me.totalfreedom.api.cmd.CommandFailException;
 import me.totalfreedom.api.cmd.annotation.*;
+import me.totalfreedom.api.cmd.CommandFailException;
+import me.totalfreedom.totalfreedommod.banning.Ban;
+import me.totalfreedom.totalfreedommod.banish.BanishManager;
+import me.totalfreedom.totalfreedommod.bridge.CoreProtectBridge;
+import me.totalfreedom.totalfreedommod.config.ConfigEntry;
+import me.totalfreedom.totalfreedommod.discord.DiscordBridge;
 import me.totalfreedom.totalfreedommod.player.PlayerData;
 
 @Command(name = "unban", description = "Unbans an online or offline player and linked IP addresses.", usage = "/unban [-s] [-r] <player>")
 @Permission(permission = "tfm.admin.ban")
-public class Command_unban extends FCommand
+public class Command_unban extends TFCommand
 {
     @Completer(value = "", position = 0)
     public List<String> completeTarget(CommandSender sender, String partial)
@@ -42,8 +45,19 @@ public class Command_unban extends FCommand
         final PlayerData data = BanCommandUtil.getData(plugin(), playerName, player);
         final String name = BanCommandUtil.getCanonicalName(playerName, player, data);
         final Set<Ban> bans = BanCommandUtil.findLinkedBans(plugin(), playerName, player, data);
+        final boolean wasBanished;
+        try
+        {
+            wasBanished = plugin().services().require(BanishManager.class).release(playerName).isPresent();
+        }
+        catch (IllegalStateException ex)
+        {
+            msg(sender, "<red>Could not release banishment: <error>",
+                    Placeholder.unparsed("error", ex.getMessage()));
+            return;
+        }
 
-        if (bans.isEmpty())
+        if (bans.isEmpty() && !wasBanished)
         {
             msg(sender, "<gray>No ban on record for <player>.", Placeholder.unparsed("player", playerName));
             return;
@@ -56,7 +70,16 @@ public class Command_unban extends FCommand
 
         if (!silent)
         {
-            adminAction(sender, "<red>Unbanning <player>", Placeholder.unparsed("player", name));
+            final String displayName = InetAddresses.isInetAddress(name) ? "an IP address" : name;
+
+            adminAction(sender, "<red>Unbanning <player>", Placeholder.unparsed("player", displayName));
+
+            plugin().services().require(DiscordBridge.class).sendActionMessage(
+                    sender.getName(),
+                    displayName,
+                    "",
+                    ConfigEntry.DISCORD_PLAYER_UNBAN_MESSAGE
+            );
         }
 
         if (restore)
